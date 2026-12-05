@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MENSURA Research Dashboard</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f7fafc; color: #1a202c; }
+    header { background: #1a365d; color: #fff; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; }
+    main { max-width: 1120px; margin: 1.5rem auto; padding: 0 1.5rem 3rem; display: grid; gap: 1.25rem; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1.25rem; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+    h2 { margin-top: 0; font-size: 1.1rem; color: #2d3748; }
+    button { background: #2b6cb0; color: #fff; border: none; border-radius: 6px; padding: 0.55rem 1rem; cursor: pointer; font-weight: 600; }
+    button:hover { background: #2c5282; }
+    .row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
+    select, input { padding: 0.45rem 0.6rem; border: 1px solid #cbd5e0; border-radius: 5px; }
+    pre { background: #1a202c; color: #edf2f7; padding: 0.9rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }
+    .badge { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+    .STABLE { background: #c6f6d5; color: #22543d; }
+    .EXPERIMENTAL { background: #fefcbf; color: #744210; }
+    .UNAVAILABLE { background: #fed7d7; color: #822727; }
+    .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+    .plots img { width: 100%; border: 1px solid #e2e8f0; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>MENSURA</strong> &mdash; Measurement-Theoretic Evaluation Dashboard</div>
+    <div id="version-badge">Loading...</div>
+  </header>
+  <main>
+    <section class="card">
+      <h2>1. Dataset &amp; Provenance</h2>
+      <div class="row">
+        <button id="btn-sample">Load Synthetic Crossed Sample</button>
+        <input type="file" id="file-upload" accept=".json,.jsonl" />
+        <span id="ds-status">No dataset loaded.</span>
+      </div>
+      <div id="diag-box"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Estimate, Compare &amp; Allocate</h2>
+      <div class="row">
+        <label>Backend:
+          <select id="backend">
+            <option value="reml">Crossed REML (STABLE)</option>
+            <option value="mom">Balanced MoM (STABLE)</option>
+            <option value="glmm">Binary GLMM Laplace (EXPERIMENTAL)</option>
+          </select>
+        </label>
+        <label>Target MDE (optional): <input id="target-mde" type="number" step="0.05" value="0.60" /></label>
+        <button id="btn-analyze">Run Analysis &amp; Generate EvalCard</button>
+      </div>
+      <div id="analysis-error" style="color:#c53030;margin-top:0.5rem;"></div>
+    </section>
+
+    <section class="card">
+      <h2>3. EvalCard &amp; Plots</h2>
+      <div class="plots" id="plots"></div>
+      <pre id="evalcard-md">Run an analysis to view the EvalCard Markdown and JSON.</pre>
+    </section>
+
+    <section class="card">
+      <h2>4. Experiment History</h2>
+      <pre id="history-box">[]</pre>
+    </section>
+  </main>
+  <script>
+    let currentDatasetId = null;
+    async function loadHealth() {
+      const r = await fetch('/api/health');
+      const d = await r.json();
+      document.getElementById('version-badge').textContent = 'v' + d.version;
+    }
+    async function refreshHistory() {
+      const r = await fetch('/api/experiments');
+      const d = await r.json();
+      document.getElementById('history-box').textContent = JSON.stringify(d.experiments, null, 2);
+    }
+    document.getElementById('btn-sample').onclick = async () => {
+      const r = await fetch('/api/datasets/sample', { method: 'POST' });
+      const d = await r.json();
+      currentDatasetId = d.dataset_id;
+      document.getElementById('ds-status').textContent = `${d.name} (${d.n_records} records)`;
+      document.getElementById('diag-box').innerHTML = '<pre>' + JSON.stringify(d.design_diagnostics, null, 2) + '</pre>';
+    };
+    document.getElementById('file-upload').onchange = async (ev) => {
+      const f = ev.target.files[0];
+      if (!f) return;
+      const text = await f.text();
+      const records = text.trim().startsWith('[') ? JSON.parse(text) : text.trim().split('\n').map(l => JSON.parse(l));
+      const r = await fetch('/api/datasets/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: f.name, records })
+      });
+      const d = await r.json();
+      if (!r.ok) { document.getElementById('ds-status').textContent = d.detail; return; }
+      currentDatasetId = d.dataset_id;
+      document.getElementById('ds-status').textContent = `${d.name} (${d.n_records} records)`;
+      document.getElementById('diag-box').innerHTML = '<pre>' + JSON.stringify(d.design_diagnostics, null, 2) + '</pre>';
+    };
+    document.getElementById('btn-analyze').onclick = async () => {
+      document.getElementById('analysis-error').textContent = '';
+      if (!currentDatasetId) { document.getElementById('analysis-error').textContent = 'Load a dataset first.'; return; }
+      const backend = document.getElementById('backend').value;
+      const targetMdeVal = parseFloat(document.getElementById('target-mde').value);
+      const r = await fetch('/api/analyze', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dataset_id: currentDatasetId, backend,
+          components: ['i', 't', 'j', 'si', 'st', 'sj', 'run', 'e'],
+          target_mde: isNaN(targetMdeVal) ? null : targetMdeVal,
+          allow_experimental: backend === 'glmm'
+        })
+      });
+      const d = await r.json();
+      if (!r.ok) { document.getElementById('analysis-error').textContent = d.detail; return; }
+      document.getElementById('evalcard-md').textContent = d.evalcard_markdown;
+      const plotsDiv = document.getElementById('plots');
+      plotsDiv.innerHTML = '';
+      if (d.plots_png_base64.variance_decomposition) {
+        plotsDiv.innerHTML += `<img src="data:image/png;base64,${d.plots_png_base64.variance_decomposition}" alt="Variance Decomposition"/>`;
+      }
+      if (d.plots_png_base64.rho_sensitivity) {
+        plotsDiv.innerHTML += `<img src="data:image/png;base64,${d.plots_png_base64.rho_sensitivity}" alt="Rho Sensitivity"/>`;
+      }
+      await refreshHistory();
+    };
+    loadHealth();
+  </script>
+</body>
+</html>

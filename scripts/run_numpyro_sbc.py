@@ -140,7 +140,7 @@ def main() -> int:
         "ppc_var_pvalue_median": float(np.median(ppc_var_pvals)),
         "nuts_sbc_passed": bool(ks_nuts_p >= 0.05 and max(max_rhats) <= 1.05 and min(min_ess_vals) >= 100.0),
     }
-    out_path = REPO_ROOT / "docs" / "results" / "numpyro_sbc_validation.json"
+    out_path = REPO_ROOT / "docs" / "release_audit" / "numpyro_sbc_validation.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))

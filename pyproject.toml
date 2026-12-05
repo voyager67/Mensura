@@ -26,6 +26,7 @@ classifiers = [
   "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 dependencies = [
@@ -42,6 +43,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+api = [
+  "fastapi>=0.92",
+  "uvicorn>=0.17",
+  "httpx>=0.23",
+]
 bayesian = [
   "jax>=0.4.20",
   "numpyro>=0.13.2",
@@ -51,6 +57,9 @@ dev = [
   "hypothesis>=6.100",
   "ruff>=0.4",
   "mypy>=1.10",
+  "fastapi>=0.92",
+  "uvicorn>=0.17",
+  "httpx>=0.23",
 ]
 
 [project.scripts]
@@ -58,6 +67,9 @@ mensura = "mensura.cli.main:cli"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"mensura.api" = ["dashboard.html"]
 
 [tool.ruff]
 line-length = 100

@@ -2,9 +2,8 @@
 
 Uses the exact same crossed+nested random-effects hierarchy and likelihood as the
 frequentist REML (continuous) and binary GLMM (logit-link) estimators.
-Requires optional dependencies `jax` and `numpyro` (`pip install "mensura[bayesian]"`).
-Marked EXPERIMENTAL and blocked from downstream STABLE gates until reduced-model
-Simulation-Based Calibration (SBC) and posterior predictive checks (PPC) pass.
+Computes actual convergence diagnostics (R-hat, bulk ESS, divergences for NUTS;
+finite ELBO convergence for SVI) rather than hard-coding `converged=True`.
 """
 
 from __future__ import annotations
@@ -39,6 +38,7 @@ def fit_bayesian_numpyro(
     seed: int = 42,
     num_warmup: int = 300,
     num_samples: int = 500,
+    num_chains: int = 2,
     svi_steps: int = 1500,
 ) -> EstimationResult:
     """Fit crossed random-effects model using NumPyro NUTS or SVI (EXPERIMENTAL)."""
@@ -52,6 +52,7 @@ def fit_bayesian_numpyro(
     import jax.numpy as jnp
     import numpyro
     import numpyro.distributions as dist
+    from numpyro.diagnostics import effective_sample_size, gelman_rubin
     from numpyro.infer import MCMC, NUTS, SVI, Trace_ELBO, autoguide
 
     structure, diag, estimable = run_design_gate(
@@ -84,16 +85,54 @@ def fit_bayesian_numpyro(
 
     rng_key = jax.random.PRNGKey(seed)
     samples: dict[str, Any]
+    warnings: list[str] = [
+        "NumPyro NUTS/SVI backend is EXPERIMENTAL until reduced-model SBC and PPC pass on target environment."
+    ]
+    converged = False
+
     if method == "nuts":
         kernel = NUTS(model)
-        mcmc = MCMC(kernel, num_warmup=num_warmup, num_samples=num_samples, progress_bar=False)
+        mcmc = MCMC(
+            kernel,
+            num_warmup=num_warmup,
+            num_samples=num_samples,
+            num_chains=num_chains,
+            progress_bar=False,
+        )
         mcmc.run(rng_key)
         samples = mcmc.get_samples()
+        by_chain = mcmc.get_samples(group_by_chain=True)
+        extra = mcmc.get_extra_fields()
+        divergences = int(np.sum(np.asarray(extra["diverging"]))) if "diverging" in extra else 0
+
+        rhats = []
+        esses = []
+        check_keys = [f"sd_{c}" for c in active] + (["sd_e"] if outcome_type == OutcomeType.CONTINUOUS.value else [])
+        for k in check_keys:
+            arr = np.asarray(by_chain[k])
+            if num_chains >= 2:
+                rhats.append(float(gelman_rubin(arr)))
+            esses.append(float(effective_sample_size(arr)))
+
+        max_rhat = max(rhats) if rhats else 1.0
+        min_ess = min(esses) if esses else float(num_samples)
+        converged = bool(max_rhat <= 1.05 and min_ess >= 100.0 and divergences == 0)
+        if not converged:
+            warnings.append(
+                f"NUTS convergence check failed: max_rhat={max_rhat:.3f}, min_ess={min_ess:.1f}, divergences={divergences}."
+            )
     elif method == "svi":
         guide = autoguide.AutoNormal(model)
         svi = SVI(model, guide, numpyro.optim.Adam(1e-2), loss=Trace_ELBO())
         svi_res = svi.run(rng_key, svi_steps, progress_bar=False)
-        samples = guide.sample_posterior(jax.random.PRNGKey(seed + 1), svi_res.params, sample_shape=(num_samples,))
+        losses = np.asarray(svi_res.losses, dtype=np.float64)
+        finite_losses = bool(np.all(np.isfinite(losses)))
+        converged = bool(finite_losses and losses.size >= 20 and np.mean(losses[-10:]) <= np.mean(losses[:10]))
+        if not converged:
+            warnings.append("SVI ELBO did not decrease finitely across optimization steps.")
+        samples = guide.sample_posterior(
+            jax.random.PRNGKey(seed + 1), svi_res.params, sample_shape=(num_samples,)
+        )
     else:
         raise ValueError(f"Unknown Bayesian method {method!r}; expected 'nuts' or 'svi'.")
 
@@ -111,13 +150,11 @@ def fit_bayesian_numpyro(
         outcome_type=outcome_type,
         scale="identity" if outcome_type == OutcomeType.CONTINUOUS.value else "logit",
         n_obs=structure.n_obs,
-        converged=True,
+        converged=converged,
         fixed_effects={s: float(b) for s, b in zip(structure.systems, beta_mean)},
         variance_components=vc,
         raw_unconstrained_variance_components=None,
         log_likelihood=None,
         design_report=diag,
-        warnings=(
-            "NumPyro NUTS/SVI backend is EXPERIMENTAL until reduced-model SBC and PPC pass on target environment.",
-        ),
+        warnings=tuple(warnings),
     )

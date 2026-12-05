@@ -12,8 +12,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11"]
-        pydantic-spec: ["pydantic>=1.10,<2.0", "pydantic>=2.0,<3.0"]
+        include:
+          - python-version: "3.11"
+            pydantic-spec: "pydantic>=1.10,<2.0"
+          - python-version: "3.11"
+            pydantic-spec: "pydantic>=2.0,<3.0"
+          - python-version: "3.12"
+            pydantic-spec: "pydantic>=2.0,<3.0"
+          - python-version: "3.13"
+            pydantic-spec: "pydantic>=2.0,<3.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,5 +39,5 @@ jobs:
         run: pytest
       - name: Run CPU quick reproduction
         run: python scripts/reproduce_quick.py --output-dir /tmp/mensura_ci_repro
-      - name: Run release verification
-        run: python scripts/verify_release.py
+      - name: Run RC core release verification
+        run: python scripts/verify_release.py --core
