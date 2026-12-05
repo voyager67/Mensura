@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use MENSURA in your research or evaluation pipelines, please cite this software and the underlying statistical prior art."
+type: software
+title: "MENSURA: Measurement-Theoretic Evaluation Infrastructure"
+version: 0.1.0
+date-released: "2026-12-05"
+license: Apache-2.0
+authors:
+  - name: "MENSURA Contributors"
+keywords:
+  - evaluation
+  - generalizability-theory
+  - mixed-effects-models
+  - variance-components
+  - reproducibility

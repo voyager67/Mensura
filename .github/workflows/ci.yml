@@ -1,0 +1,30 @@
+name: MENSURA CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Lint with ruff
+        run: ruff check src tests scripts
+      - name: Type-check with mypy
+        run: mypy src/mensura
+      - name: Run full test suite
+        run: pytest
+      - name: Run CPU quick reproduction
+        run: python scripts/reproduce_quick.py --output-dir /tmp/mensura_ci_repro
+      - name: Run release verification
+        run: python scripts/verify_release.py

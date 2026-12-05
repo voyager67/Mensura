@@ -1,0 +1,12 @@
+# MENSURA Architecture Overview
+
+MENSURA is organized as a strictly layered, CPU-first Python research-infrastructure library (`src/mensura/`):
+
+1. **`core/`**: Explicit exception hierarchy (`MensuraError` subclasses with exit codes and remedies), validated YAML/Pydantic config, deterministic local `np.random.Generator` factory (zero global RNG mutation), structured JSON logger with secret/path redaction, and the `EvidenceStatus` registry.
+2. **`schema/` & `ingestion/`**: Canonical `ScoreRecord` v1 representing `y[s, i, t, r, j]`, Draft-7 JSON Schema export, typed PyArrow Parquet I/O, streaming JSONL I/O, and SHA-256 dataset manifests. Missing facets remain `None` and are never fabricated.
+3. **`adapters/`**: Pre-reducer ingestion adapters for `lm-evaluation-harness`, `inspect_ai` (`.json` and `.eval` zip), `OLMES`, and generic tabular/JSONL logs, disclosing omitted facets via `lossy_source_flags`.
+4. **`design/` (M3 Hard Gate)**: Builds sparse incidence matrices `Z_k`, checks balance and bipartite connectedness, computes the exact REML projected Frobenius Gram matrix `G[a,b] = ||(P Z_a)^T (P Z_b)||_F^2`, detects collinearity/confounding, discloses structural variance floors, and blocks non-identifiable components or `UNAVAILABLE` ordinal records from reaching any estimator.
+5. **`estimators/` (M4)**: Exact balanced Kronecker-EMS Method of Moments (`moments.py`), exact crossed REML with analytical gradients (`reml.py`), experimental Laplace binary crossed GLMM with Gauss-Hermite marginalization (`glmm.py`), parametric bootstrap with convergence failure accounting (`bootstrap.py`), and lazy-loaded NumPyro NUTS/SVI (`bayesian.py`).
+6. **`comparison/` & `power/` (M5)**: Gated by `EstimationResult.assert_downstream_allowed()`. Computes paired contrasts, M0 9-component variance decomposition, cross-system correlation sensitivity (`rho` grid), G/Phi coefficients, exact two-sided power, approximate and exact MDE, `P_correct_sign`, and binary outcome-scale G-computation.
+7. **`allocation/`, `ppi/`, `sequential/` (M6)**: Attributed classical D-study projection, exact bounded integer optimization with global optimality certificates and structural floor infeasibility detection, PPI subset-overlap variance estimator, and validity-gated independent-block confidence sequences.
+8. **`reporting/`, `provenance/`, `cli/` (M7)**: Redacted EvalCard JSON/Markdown/Matplotlib outputs, dataset/model license registry, and Click CLI.
