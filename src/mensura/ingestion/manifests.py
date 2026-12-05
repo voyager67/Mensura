@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from mensura.core._pydantic import MensuraBaseModel, model_to_dict
 
 from mensura.core.errors import IngestionError
 from mensura.schema.versions import SCHEMA_VERSION_V1
@@ -32,18 +34,16 @@ def sha256_file(path: str | Path, chunk_size: int = 65536) -> str:
     return h.hexdigest()
 
 
-class FileChecksum(BaseModel):
+class FileChecksum(MensuraBaseModel):
     """Single file integrity entry using relative path only (no absolute local paths)."""
 
     relative_path: str
     sha256: str
     size_bytes: int
 
-    class Config:
-        extra = "forbid"
 
 
-class DatasetManifest(BaseModel):
+class DatasetManifest(MensuraBaseModel):
     """Immutable manifest for datasets, fixtures, or derived artifacts."""
 
     manifest_version: str = Field(default="1.0.0")
@@ -61,13 +61,11 @@ class DatasetManifest(BaseModel):
     files: list[FileChecksum] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
-    class Config:
-        extra = "forbid"
 
     def write(self, path: str | Path) -> Path:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(self.dict(), indent=2, sort_keys=True), encoding="utf-8")
+        p.write_text(json.dumps(model_to_dict(self), indent=2, sort_keys=True), encoding="utf-8")
         return p
 
     @classmethod

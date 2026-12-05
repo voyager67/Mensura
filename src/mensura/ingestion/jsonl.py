@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Iterable, Iterator
 
+from mensura.core._pydantic import model_to_dict
 from mensura.core.errors import IngestionError
 from mensura.schema.records import ScoreRecord
 from mensura.schema.validation import validate_record_dict
@@ -19,7 +20,7 @@ def write_jsonl(records: Iterable[ScoreRecord], path: str | Path) -> Path:
         with p.open("w", encoding="utf-8") as fh:
             for rec in records:
                 validated = rec if isinstance(rec, ScoreRecord) else validate_record_dict(rec)
-                fh.write(json.dumps(validated.dict(), sort_keys=True) + "\n")
+                fh.write(json.dumps(model_to_dict(validated), sort_keys=True) + "\n")
     except Exception as exc:
         if isinstance(exc, IngestionError):
             raise

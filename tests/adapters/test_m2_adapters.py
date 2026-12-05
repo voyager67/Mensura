@@ -16,6 +16,7 @@ from mensura.adapters import (
     load_lm_eval_samples,
     load_olmes_predictions,
 )
+from mensura.core._pydantic import model_to_dict
 from mensura.core.errors import AdapterError
 from mensura.schema.records import OutcomeType
 
@@ -76,7 +77,7 @@ class TestM2Adapters(unittest.TestCase):
                 for idx, s in enumerate(samples):
                     zf.writestr(f"samples/sample_{idx}.json", json.dumps(s))
             recs_zip = load_inspect_log(p_zip)
-            self.assertEqual([r.dict() for r in recs_zip], [r.dict() for r in recs_json])
+            self.assertEqual([model_to_dict(r) for r in recs_zip], [model_to_dict(r) for r in recs_json])
 
     def test_olmes_contract_and_native_id(self) -> None:
         rows = [

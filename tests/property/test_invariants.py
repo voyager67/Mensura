@@ -8,6 +8,7 @@ import numpy as np
 
 from mensura.comparison import compute_paired_contrast_variance
 from mensura.comparison.metrics import compute_paired_win_rate
+from mensura.core._pydantic import model_to_dict
 from mensura.core.config import make_rng
 from mensura.estimators import fit_balanced_mom, fit_crossed_reml
 from mensura.power import mde_exact
@@ -27,7 +28,7 @@ class TestMathematicalInvariants(unittest.TestCase):
         shift = -12.0
         transformed = []
         for r in recs:
-            d = r.dict()
+            d = model_to_dict(r)
             d["score"] = scale * float(r.score) + shift
             transformed.append(ScoreRecord(**d))
 

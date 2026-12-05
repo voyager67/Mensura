@@ -14,6 +14,7 @@ from typing import Sequence
 import numpy as np
 from scipy import special
 
+from mensura.core._pydantic import model_to_dict
 from mensura.core.config import make_rng
 from mensura.core.errors import EstimationError, FeatureUnavailableError
 from mensura.design.incidence import DesignStructure, build_design_structure
@@ -78,7 +79,7 @@ def _simulate_from_fit(
 
     sim_records: list[ScoreRecord] = []
     for rec, y_val in zip(records, y_sim):
-        d = rec.dict()
+        d = model_to_dict(rec)
         d["score"] = float(y_val)
         sim_records.append(ScoreRecord(**d))
     return sim_records

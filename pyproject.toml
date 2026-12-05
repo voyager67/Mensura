@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mensura"
-version = "0.1.0"
+version = "0.1.0rc1"
 description = "Measurement-theoretic evaluation infrastructure for crossed-facet ML benchmark analysis"
 readme = "README.md"
 license = { text = "Apache-2.0" }

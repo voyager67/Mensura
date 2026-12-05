@@ -7,8 +7,9 @@ from typing import Any
 
 import numpy as np
 import yaml
-from pydantic import BaseModel, Field, validator
+from pydantic import Field
 
+from mensura.core._pydantic import MensuraBaseModel, compat_field_validator
 from mensura.core.errors import ConfigurationError
 
 
@@ -22,7 +23,7 @@ def make_rng(seed: int) -> np.random.Generator:
     return np.random.default_rng(seed)
 
 
-class MensuraConfig(BaseModel):
+class MensuraConfig(MensuraBaseModel):
     """Top-level validated configuration for MENSURA runs."""
 
     seed: int = Field(default=42, ge=0, description="Deterministic local RNG seed.")
@@ -41,10 +42,7 @@ class MensuraConfig(BaseModel):
     )
     log_level: str = Field(default="INFO", description="Structured logging level.")
 
-    class Config:
-        extra = "forbid"
-
-    @validator("log_level")
+    @compat_field_validator("log_level")
     def _validate_log_level(cls, v: str) -> str:
         allowed = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
         upper = v.upper()

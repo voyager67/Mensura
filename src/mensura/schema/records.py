@@ -6,9 +6,15 @@ import math
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, root_validator, validator
+from pydantic import Field
 
+from mensura.core._pydantic import PYDANTIC_V2, MensuraBaseModel, compat_field_validator
 from mensura.schema.versions import SCHEMA_VERSION_V1, SUPPORTED_SCHEMA_VERSIONS
+
+if PYDANTIC_V2:
+    from pydantic import model_validator
+else:
+    from pydantic import root_validator  # type: ignore[no-redef]
 
 
 class OutcomeType(str, Enum):
@@ -19,7 +25,25 @@ class OutcomeType(str, Enum):
     ORDINAL = "ordinal"
 
 
-class ScoreRecord(BaseModel):
+def _check_outcome_constraints(
+    outcome_type: Any,
+    score: float | None,
+    ordinal_levels: int | None,
+) -> None:
+    if outcome_type in (OutcomeType.BINARY.value, OutcomeType.BINARY):
+        if score is not None and score not in (0.0, 1.0):
+            raise ValueError(f"Binary outcome requires score in {{0.0, 1.0}}, got {score!r}.")
+    elif outcome_type in (OutcomeType.ORDINAL.value, OutcomeType.ORDINAL):
+        if score is not None and float(score) != int(score):
+            raise ValueError(f"Ordinal outcome requires integer-coded score, got {score!r}.")
+        if ordinal_levels is not None and score is not None:
+            if not (0 <= int(score) < ordinal_levels or 1 <= int(score) <= ordinal_levels):
+                raise ValueError(
+                    f"Ordinal score {score} out of range for ordinal_levels={ordinal_levels}."
+                )
+
+
+class ScoreRecord(MensuraBaseModel):
     """Canonical observation record corresponding to y[s, i, t, r, j].
 
     Facets:
@@ -84,11 +108,7 @@ class ScoreRecord(BaseModel):
         description="Additional non-identifying metadata (never store raw private prompts/secrets).",
     )
 
-    class Config:
-        extra = "forbid"
-        use_enum_values = True
-
-    @validator("schema_version")
+    @compat_field_validator("schema_version")
     def _validate_schema_version(cls, v: str) -> str:
         if v not in SUPPORTED_SCHEMA_VERSIONS:
             raise ValueError(
@@ -96,36 +116,35 @@ class ScoreRecord(BaseModel):
             )
         return v
 
-    @validator("template_id", "run_id", "judge_id")
+    @compat_field_validator("template_id", "run_id", "judge_id")
     def _validate_optional_nonempty(cls, v: str | None) -> str | None:
         if v is not None and len(v.strip()) == 0:
             raise ValueError("Facet identifiers must be non-empty strings or None (never blank).")
         return v
 
-    @validator("score", "proxy_score")
+    @compat_field_validator("score", "proxy_score")
     def _validate_finite(cls, v: float | None) -> float | None:
         if v is not None and not math.isfinite(v):
             raise ValueError("Score values must be finite numbers (no NaN or Inf).")
         return v
 
-    @root_validator
-    def _validate_outcome_constraints(cls, values: dict[str, Any]) -> dict[str, Any]:
-        outcome_type = values.get("outcome_type")
-        score = values.get("score")
-        ordinal_levels = values.get("ordinal_levels")
+    if PYDANTIC_V2:
 
-        if outcome_type == OutcomeType.BINARY.value or outcome_type == OutcomeType.BINARY:
-            if score is not None and score not in (0.0, 1.0):
-                raise ValueError(f"Binary outcome requires score in {{0.0, 1.0}}, got {score!r}.")
-        elif outcome_type == OutcomeType.ORDINAL.value or outcome_type == OutcomeType.ORDINAL:
-            if score is not None and float(score) != int(score):
-                raise ValueError(f"Ordinal outcome requires integer-coded score, got {score!r}.")
-            if ordinal_levels is not None and score is not None:
-                if not (0 <= int(score) < ordinal_levels or 1 <= int(score) <= ordinal_levels):
-                    raise ValueError(
-                        f"Ordinal score {score} out of range for ordinal_levels={ordinal_levels}."
-                    )
-        return values
+        @model_validator(mode="after")
+        def _validate_outcome_constraints(self) -> "ScoreRecord":
+            _check_outcome_constraints(self.outcome_type, self.score, self.ordinal_levels)
+            return self
+
+    else:
+
+        @root_validator(skip_on_failure=True)  # type: ignore[misc]
+        def _validate_outcome_constraints(cls, values: dict[str, Any]) -> dict[str, Any]:
+            _check_outcome_constraints(
+                values.get("outcome_type"),
+                values.get("score"),
+                values.get("ordinal_levels"),
+            )
+            return values
 
     def output_key(self) -> tuple[str, str, str | None, str | None]:
         """Return the generated-output nesting key (s, i, t, r) shared across judges j."""

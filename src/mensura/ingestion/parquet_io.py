@@ -10,6 +10,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from mensura.core._pydantic import model_to_dict
 from mensura.core.errors import IngestionError
 from mensura.schema.records import ScoreRecord
 from mensura.schema.validation import validate_records
@@ -44,7 +45,7 @@ def records_to_table(records: Iterable[ScoreRecord]) -> pa.Table:
     validated = validate_records(records)
     rows = []
     for rec in validated:
-        d = rec.dict()
+        d = model_to_dict(rec)
         rows.append(
             {
                 "schema_version": d["schema_version"],
@@ -132,4 +133,4 @@ def read_parquet(path: str | Path) -> list[ScoreRecord]:
 def records_to_dataframe(records: Iterable[ScoreRecord]) -> pd.DataFrame:
     """Convert ScoreRecords to a pandas DataFrame preserving None for missing facets."""
     validated = validate_records(records)
-    return pd.DataFrame([r.dict() for r in validated])
+    return pd.DataFrame([model_to_dict(r) for r in validated])

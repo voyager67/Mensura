@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from mensura.core._pydantic import model_to_dict
 from mensura.core.config import MensuraConfig, make_rng
 from mensura.core.errors import ConfigurationError, SchemaValidationError
 from mensura.core.logging import redact_text
@@ -104,8 +105,8 @@ class TestM1Foundation(unittest.TestCase):
         schema = export_json_schema()
         self.assertEqual(schema["additionalProperties"], False)
         rec = self._sample_records()[0]
-        validate_against_json_schema(rec.dict())
-        bad = rec.dict()
+        validate_against_json_schema(model_to_dict(rec))
+        bad = model_to_dict(rec)
         bad["extra"] = 123
         with self.assertRaises(SchemaValidationError):
             validate_against_json_schema(bad)
@@ -121,8 +122,8 @@ class TestM1Foundation(unittest.TestCase):
             rt_pq = read_parquet(p_pq)
             rt_jl = read_jsonl(p_jl)
 
-            self.assertEqual([r.dict() for r in rt_pq], [r.dict() for r in records])
-            self.assertEqual([r.dict() for r in rt_jl], [r.dict() for r in records])
+            self.assertEqual([model_to_dict(r) for r in rt_pq], [model_to_dict(r) for r in records])
+            self.assertEqual([model_to_dict(r) for r in rt_jl], [model_to_dict(r) for r in records])
             self.assertIsNone(rt_pq[1].template_id)
             self.assertIsNone(rt_pq[1].run_id)
 

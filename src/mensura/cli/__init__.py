@@ -1,5 +1,1 @@
-"""CLI package exports."""
-
-from mensura.cli.main import cli
-
-__all__ = ["cli"]
+"""CLI package (use `mensura` entry point or `python -m mensura.cli`)."""

@@ -8,6 +8,7 @@ from typing import Any, Iterable
 
 import jsonschema
 
+from mensura.core._pydantic import PYDANTIC_V2, model_json_schema
 from mensura.core.errors import SchemaValidationError
 from mensura.schema.records import ScoreRecord
 
@@ -26,16 +27,17 @@ _NULLABLE_FIELDS = frozenset(
 
 
 def export_json_schema(output_path: str | Path | None = None) -> dict[str, Any]:
-    """Generate JSON Schema (Draft 7 compatible) for ScoreRecord with explicit nullability."""
-    schema: dict[str, Any] = ScoreRecord.schema()
-    schema["$schema"] = "http://json-schema.org/draft-07/schema#"
+    """Generate JSON Schema for ScoreRecord compatible with both Pydantic v1 and v2."""
+    schema: dict[str, Any] = model_json_schema(ScoreRecord)
     schema["additionalProperties"] = False
-    props = schema.get("properties", {})
-    for field_name in _NULLABLE_FIELDS:
-        if field_name in props and isinstance(props[field_name], dict):
-            prop_type = props[field_name].get("type")
-            if isinstance(prop_type, str):
-                props[field_name]["type"] = [prop_type, "null"]
+    if not PYDANTIC_V2:
+        schema["$schema"] = "http://json-schema.org/draft-07/schema#"
+        props = schema.get("properties", {})
+        for field_name in _NULLABLE_FIELDS:
+            if field_name in props and isinstance(props[field_name], dict):
+                prop_type = props[field_name].get("type")
+                if isinstance(prop_type, str):
+                    props[field_name]["type"] = [prop_type, "null"]
     if output_path is not None:
         p = Path(output_path)
         p.parent.mkdir(parents=True, exist_ok=True)

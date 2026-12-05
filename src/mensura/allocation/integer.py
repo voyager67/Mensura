@@ -71,13 +71,14 @@ def optimize_allocation_for_mde(
     cost_model: EvaluationCostModel,
     *,
     target_mde: float,
-    bounds: AllocationBounds = AllocationBounds(),
+    bounds: AllocationBounds | None = None,
     alpha: float = 0.05,
     power_target: float = 0.80,
     allow_experimental: bool = False,
 ) -> AllocationResult:
     """Find minimum-cost integer design (n_i, n_t, n_r, n_j) achieving MDE_exact <= target_mde."""
     fit.assert_downstream_allowed(allow_experimental=allow_experimental)
+    bounds = bounds or AllocationBounds()
     if target_mde <= 0.0:
         raise ValueError(f"target_mde must be > 0, got {target_mde}")
 
@@ -172,13 +173,14 @@ def optimize_allocation_for_budget(
     cost_model: EvaluationCostModel,
     *,
     max_budget: float,
-    bounds: AllocationBounds = AllocationBounds(),
+    bounds: AllocationBounds | None = None,
     alpha: float = 0.05,
     power_target: float = 0.80,
     allow_experimental: bool = False,
 ) -> AllocationResult:
     """Find minimum-MDE integer design (n_i, n_t, n_r, n_j) within `max_budget`."""
     fit.assert_downstream_allowed(allow_experimental=allow_experimental)
+    bounds = bounds or AllocationBounds()
     floor_var = compute_structural_variance_floor(
         fit.variance_components, max_t=bounds.max_t, max_j=bounds.max_j
     )

@@ -99,7 +99,7 @@ def main() -> int:
         raise RuntimeError(f"Manifest verification failed: {m_errors}")
 
     # 2. M3 + M4 Estimation (Balanced MoM + Crossed REML)
-    comps = ["i", "si", "st", "sj", "run", "e"]
+    comps = ["i", "t", "j", "si", "st", "sj", "run", "e"]
     mom = fit_balanced_mom(recs, components=comps)
     reml = fit_crossed_reml(recs, components=comps)
     boot = run_parametric_bootstrap(recs, mom, n_replicates=40, seed=args.seed + 1)
