@@ -1,0 +1,47 @@
+# Preregistered Configuration: H-R1 Design-Repair Cost Distribution Audit
+# Note: Executed on synthetic benchmark-design archetypes in offline CPU mode;
+# pass --input-parquet <real_log.parquet> to audit real evaluation logs.
+study_id: H-R1
+version: "1.0.0"
+seed: 202601
+cost_model:
+  cost_per_generation: 0.04
+  cost_per_judge_call: 0.01
+  fixed_cost: 0.0
+target_components:
+  - si
+  - st
+  - sj
+  - run
+  - e
+synthetic_archetypes:
+  - name: lm_eval_flat_single_pass
+    n_s: 2
+    n_i: 50
+    n_t: 1
+    n_r: 1
+    n_j: 1
+  - name: multi_run_single_judge
+    n_s: 2
+    n_i: 50
+    n_t: 1
+    n_r: 3
+    n_j: 1
+  - name: multi_template_single_run_single_judge
+    n_s: 2
+    n_i: 50
+    n_t: 3
+    n_r: 1
+    n_j: 1
+  - name: multi_judge_single_run
+    n_s: 2
+    n_i: 50
+    n_t: 2
+    n_r: 1
+    n_j: 2
+  - name: full_crossed_already_identifiable
+    n_s: 2
+    n_i: 50
+    n_t: 2
+    n_r: 2
+    n_j: 2

@@ -1,0 +1,162 @@
+{
+  "common_grid": {
+    "n_i": 24,
+    "n_j": 2,
+    "n_r": 2,
+    "n_t": 2
+  },
+  "data_source": "synthetic_stress_test_only (not real LLM logs)",
+  "family_fits": {
+    "family_pair_A_baseline": {
+      "estimated_mde": 1.4603049406242088,
+      "estimated_vc": {
+        "e": 0.07975617036867794,
+        "i": 0.21124993310111784,
+        "run": 0.104214752865506,
+        "si": 0.3319514220466601,
+        "sj": 0.06515891134344982,
+        "st": 0.1758708179007371
+      },
+      "true_mde": 0.9221134538893098
+    },
+    "family_pair_B_similar": {
+      "estimated_mde": 0.5750390347383678,
+      "estimated_vc": {
+        "e": 0.08206505476261473,
+        "i": 0.18651024399524588,
+        "run": 0.1093941952170592,
+        "si": 0.1890787975081474,
+        "sj": 0.017456836362550236,
+        "st": 0.005782375638597324
+      },
+      "true_mde": 0.9287395040534747
+    },
+    "family_pair_C_high_judge_shift": {
+      "estimated_mde": 1.8881158281887314,
+      "estimated_vc": {
+        "e": 0.10009701926541233,
+        "i": 0.36515283750166666,
+        "run": 0.11713099464730284,
+        "si": 0.17695388300587564,
+        "sj": 0.3523008910386967,
+        "st": 0.0836737325230631
+      },
+      "true_mde": 1.6485350925455602
+    },
+    "family_pair_D_high_run_stochasticity": {
+      "estimated_mde": 1.0865776591602532,
+      "estimated_vc": {
+        "e": 0.09521601191069641,
+        "i": 0.4551830309178895,
+        "run": 0.47073768794693155,
+        "si": 0.14340977669794416,
+        "sj": 0.08604012788916644,
+        "st": 0.041633426376105336
+      },
+      "true_mde": 0.9517821794497237
+    }
+  },
+  "n_directed_transfers": 12,
+  "n_within_tolerance": 3,
+  "preregistered_tolerance_rel_mde": 0.2,
+  "study_id": "H-R2",
+  "transfer_pass_rate": 0.25,
+  "transfers": [
+    {
+      "predicted_mde": 1.4603049406242088,
+      "relative_mde_error": 0.5723514874200158,
+      "source_pair": "family_pair_A_baseline",
+      "target_pair": "family_pair_B_similar",
+      "target_true_mde": 0.9287395040534747,
+      "within_preregistered_tolerance": false
+    },
+    {
+      "predicted_mde": 1.4603049406242088,
+      "relative_mde_error": 0.11418025177171005,
+      "source_pair": "family_pair_A_baseline",
+      "target_pair": "family_pair_C_high_judge_shift",
+      "target_true_mde": 1.6485350925455602,
+      "within_preregistered_tolerance": true
+    },
+    {
+      "predicted_mde": 1.4603049406242088,
+      "relative_mde_error": 0.5342848102792694,
+      "source_pair": "family_pair_A_baseline",
+      "target_pair": "family_pair_D_high_run_stochasticity",
+      "target_true_mde": 0.9517821794497237,
+      "within_preregistered_tolerance": false
+    },
+    {
+      "predicted_mde": 0.5750390347383678,
+      "relative_mde_error": 0.3763901477492212,
+      "source_pair": "family_pair_B_similar",
+      "target_pair": "family_pair_A_baseline",
+      "target_true_mde": 0.9221134538893098,
+      "within_preregistered_tolerance": false
+    },
+    {
+      "predicted_mde": 0.5750390347383678,
+      "relative_mde_error": 0.6511818053867267,
+      "source_pair": "family_pair_B_similar",
+      "target_pair": "family_pair_C_high_judge_shift",
+      "target_true_mde": 1.6485350925455602,
+      "within_preregistered_tolerance": false
+    },
+    {
+      "predicted_mde": 0.5750390347383678,
+      "relative_mde_error": 0.39582916432536197,
+      "source_pair": "family_pair_B_similar",
+      "target_pair": "family_pair_D_high_run_stochasticity",
+      "target_true_mde": 0.9517821794497237,
+      "within_preregistered_tolerance": false
+    },
+    {
+      "predicted_mde": 1.8881158281887314,
+      "relative_mde_error": 1.0475960091732706,
+      "source_pair": "family_pair_C_high_judge_shift",
+      "target_pair": "family_pair_A_baseline",
+      "target_true_mde": 0.9221134538893098,
+      "within_preregistered_tolerance": false
+    },
+    {
+      "predicted_mde": 1.8881158281887314,
+      "relative_mde_error": 1.0329875276631044,
+      "source_pair": "family_pair_C_high_judge_shift",
+      "target_pair": "family_pair_B_similar",
+      "target_true_mde": 0.9287395040534747,
+      "within_preregistered_tolerance": false
+    },
+    {
+      "predicted_mde": 1.8881158281887314,
+      "relative_mde_error": 0.9837688380342995,
+      "source_pair": "family_pair_C_high_judge_shift",
+      "target_pair": "family_pair_D_high_run_stochasticity",
+      "target_true_mde": 0.9517821794497237,
+      "within_preregistered_tolerance": false
+    },
+    {
+      "predicted_mde": 1.0865776591602532,
+      "relative_mde_error": 0.17835571596668803,
+      "source_pair": "family_pair_D_high_run_stochasticity",
+      "target_pair": "family_pair_A_baseline",
+      "target_true_mde": 0.9221134538893098,
+      "within_preregistered_tolerance": true
+    },
+    {
+      "predicted_mde": 1.0865776591602532,
+      "relative_mde_error": 0.16994879018055692,
+      "source_pair": "family_pair_D_high_run_stochasticity",
+      "target_pair": "family_pair_B_similar",
+      "target_true_mde": 0.9287395040534747,
+      "within_preregistered_tolerance": true
+    },
+    {
+      "predicted_mde": 1.0865776591602532,
+      "relative_mde_error": 0.3408829062398478,
+      "source_pair": "family_pair_D_high_run_stochasticity",
+      "target_pair": "family_pair_C_high_judge_shift",
+      "target_true_mde": 1.6485350925455602,
+      "within_preregistered_tolerance": false
+    }
+  ]
+}

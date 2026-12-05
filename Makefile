@@ -1,4 +1,4 @@
-.PHONY: test reproduce-quick verify-release clean
+.PHONY: test reproduce-quick reproduce-full verify-release clean
 
 PYTHON ?= python3
 PYTHONPATH_FULL := src:$(PYTHONPATH)
@@ -8,6 +8,9 @@ test:
 
 reproduce-quick:
 	PYTHONPATH="$(PYTHONPATH_FULL)" $(PYTHON) scripts/reproduce_quick.py --output-dir repro_quick_output
+
+reproduce-full:
+	PYTHONPATH="$(PYTHONPATH_FULL)" $(PYTHON) scripts/reproduce_full.py
 
 verify-release:
 	PYTHONPATH="$(PYTHONPATH_FULL)" $(PYTHON) scripts/verify_release.py

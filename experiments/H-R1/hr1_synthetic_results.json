@@ -1,0 +1,169 @@
+{
+  "data_source": "synthetic_archetypes_only",
+  "results": [
+    {
+      "name": "lm_eval_flat_single_pass",
+      "repair_plan": {
+        "actions": [
+          "Add a second prompt/template rendering (n_t >= 2) crossed with systems.",
+          "Add a second judge/scorer (n_j >= 2) scoring shared generated outputs.",
+          "Collect >= 2 stochastic generation runs per (s, i, t) cell (n_r >= 2)."
+        ],
+        "additional_generations": 300,
+        "additional_judge_calls": 700,
+        "current_dims": {
+          "n_i": 50,
+          "n_j": 1,
+          "n_r": 1,
+          "n_s": 2,
+          "n_t": 1
+        },
+        "incremental_cost": 19.0,
+        "initially_blocked": [
+          "si",
+          "st",
+          "sj",
+          "run"
+        ],
+        "repair_cost_ratio": 4.8,
+        "repaired_dims": {
+          "n_i": 50,
+          "n_j": 2,
+          "n_r": 2,
+          "n_s": 2,
+          "n_t": 2
+        },
+        "total_repaired_cost": 24.0
+      }
+    },
+    {
+      "name": "multi_run_single_judge",
+      "repair_plan": {
+        "actions": [
+          "Add a second prompt/template rendering (n_t >= 2) crossed with systems.",
+          "Add a second judge/scorer (n_j >= 2) scoring shared generated outputs."
+        ],
+        "additional_generations": 300,
+        "additional_judge_calls": 900,
+        "current_dims": {
+          "n_i": 50,
+          "n_j": 1,
+          "n_r": 3,
+          "n_s": 2,
+          "n_t": 1
+        },
+        "incremental_cost": 21.0,
+        "initially_blocked": [
+          "st",
+          "sj",
+          "run"
+        ],
+        "repair_cost_ratio": 2.4,
+        "repaired_dims": {
+          "n_i": 50,
+          "n_j": 2,
+          "n_r": 3,
+          "n_s": 2,
+          "n_t": 2
+        },
+        "total_repaired_cost": 36.0
+      }
+    },
+    {
+      "name": "multi_template_single_run_single_judge",
+      "repair_plan": {
+        "actions": [
+          "Add a second judge/scorer (n_j >= 2) scoring shared generated outputs.",
+          "Collect >= 2 stochastic generation runs per (s, i, t) cell (n_r >= 2)."
+        ],
+        "additional_generations": 300,
+        "additional_judge_calls": 900,
+        "current_dims": {
+          "n_i": 50,
+          "n_j": 1,
+          "n_r": 1,
+          "n_s": 2,
+          "n_t": 3
+        },
+        "incremental_cost": 21.0,
+        "initially_blocked": [
+          "sj",
+          "run"
+        ],
+        "repair_cost_ratio": 2.4,
+        "repaired_dims": {
+          "n_i": 50,
+          "n_j": 2,
+          "n_r": 2,
+          "n_s": 2,
+          "n_t": 3
+        },
+        "total_repaired_cost": 36.0
+      }
+    },
+    {
+      "name": "multi_judge_single_run",
+      "repair_plan": {
+        "actions": [
+          "Collect >= 2 stochastic generation runs per (s, i, t) cell (n_r >= 2)."
+        ],
+        "additional_generations": 200,
+        "additional_judge_calls": 400,
+        "current_dims": {
+          "n_i": 50,
+          "n_j": 2,
+          "n_r": 1,
+          "n_s": 2,
+          "n_t": 2
+        },
+        "incremental_cost": 12.0,
+        "initially_blocked": [
+          "run"
+        ],
+        "repair_cost_ratio": 2.0,
+        "repaired_dims": {
+          "n_i": 50,
+          "n_j": 2,
+          "n_r": 2,
+          "n_s": 2,
+          "n_t": 2
+        },
+        "total_repaired_cost": 24.0
+      }
+    },
+    {
+      "name": "full_crossed_already_identifiable",
+      "repair_plan": {
+        "actions": [],
+        "additional_generations": 0,
+        "additional_judge_calls": 0,
+        "current_dims": {
+          "n_i": 50,
+          "n_j": 2,
+          "n_r": 2,
+          "n_s": 2,
+          "n_t": 2
+        },
+        "incremental_cost": 0.0,
+        "initially_blocked": [],
+        "repair_cost_ratio": 1.0,
+        "repaired_dims": {
+          "n_i": 50,
+          "n_j": 2,
+          "n_r": 2,
+          "n_s": 2,
+          "n_t": 2
+        },
+        "total_repaired_cost": 24.0
+      }
+    }
+  ],
+  "study_id": "H-R1",
+  "target_components": [
+    "si",
+    "st",
+    "sj",
+    "run",
+    "e"
+  ]
+}

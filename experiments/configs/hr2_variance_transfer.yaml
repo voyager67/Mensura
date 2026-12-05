@@ -1,0 +1,25 @@
+# Preregistered Configuration: H-R2 Cross-Family Variance-Component Transfer Audit
+# Tests whether D-study MDE projections fitted on one disjoint model-family pair
+# accurately predict achieved MDE on >=3 other disjoint model-family pairs on a common grid.
+# Synthetic stress test includes BOTH homogeneous (transferable) and heterogeneous
+# (regime-shift / non-transferable) families to verify negative findings are retained.
+study_id: H-R2
+version: "1.0.0"
+seed: 202602
+common_grid:
+  n_i: 24
+  n_t: 2
+  n_r: 2
+  n_j: 2
+alpha: 0.05
+power_target: 0.80
+transfer_tolerance_rel_mde: 0.20
+synthetic_family_pairs:
+  - name: family_pair_A_baseline
+    true_vc: { i: 0.30, si: 0.18, st: 0.04, sj: 0.05, run: 0.12, e: 0.08 }
+  - name: family_pair_B_similar
+    true_vc: { i: 0.28, si: 0.20, st: 0.04, sj: 0.05, run: 0.11, e: 0.09 }
+  - name: family_pair_C_high_judge_shift
+    true_vc: { i: 0.30, si: 0.16, st: 0.05, sj: 0.28, run: 0.10, e: 0.08 }
+  - name: family_pair_D_high_run_stochasticity
+    true_vc: { i: 0.32, si: 0.18, st: 0.04, sj: 0.05, run: 0.45, e: 0.10 }
