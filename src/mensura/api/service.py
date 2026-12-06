@@ -1,12 +1,14 @@
-"""Secure FastAPI service and multi-view research dashboard backend for MENSURA (M7 + Expansion).
+"""Secure FastAPI service and multi-view research dashboard backend for MENSURA (v0.2.0rc2).
 
-Security & sandboxing invariants:
-- No arbitrary server-side filesystem path reads or writes. All datasets/traces are uploaded
-  in-memory via validated JSON/JSONL payloads or the built-in synthetic fixture loader.
+Security & persistence invariants:
+- No arbitrary server-side filesystem path reads or writes.
 - Strict payload size cap (`MAX_UPLOAD_BYTES`, default 5 MiB) and record count cap.
 - Automatic secret and absolute local path redaction on all responses and EvalCards.
-- Enforces M3 identifiability gates, M4->M5 validation gates, ordinal UNAVAILABLE errors,
-  and RBAC + audit trail logging via SQLite MetadataStore.
+- Caller-supplied role headers (e.g., X-Mensura-Role) are NEVER trusted. Authentication is
+  enforced via server-validated Bearer tokens (`TokenAuthProvider`), failing closed in
+  `production` mode if unconfigured.
+- Durable SQLite persistence (Schema v3) for datasets, experiments, trace spans,
+  annotation workspaces, media artifacts, workbench runs, and reproduction bundles.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from mensura.agents import (
     summarize_agent_runs,
 )
 from mensura.allocation import AllocationBounds, EvaluationCostModel, optimize_allocation_for_mde
+from mensura.annotation import AnnotationTask, AnnotationWorkspace
 from mensura.ci import EvalCIConfig, evaluate_ci_gate
 from mensura.comparison import compare_systems_paired
 from mensura.core.errors import (
@@ -63,12 +66,20 @@ from mensura.judges import (
     compute_cohens_kappa,
     estimate_position_bias,
 )
+from mensura.multimodal import (
+    Modality,
+    evaluate_cross_modal_consistency,
+    register_media_artifact,
+    score_temporal_iou,
+    score_word_error_rate,
+)
 from mensura.platform import (
     DEFAULT_PLUGIN_REGISTRY,
     Actor,
+    AuthenticationErrorMensura,
     MetadataStore,
     PermissionErrorMensura,
-    Role,
+    TokenAuthProvider,
     require_permission,
 )
 from mensura.power import summarize_power
@@ -76,6 +87,7 @@ from mensura.reporting import EvalCard, plot_rho_sensitivity, plot_variance_deco
 from mensura.schema import OutcomeType, ScoreRecord, validate_records
 from mensura.slices import analyze_slices
 from mensura.traces import SpanRecord, get_trace_tree, import_traces
+from mensura.workbench import ExperimentRun, build_reproduction_bundle
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MiB hard cap
 MAX_RECORDS = 10_000
@@ -99,21 +111,103 @@ def _render_plot_b64(plot_fn: Any, arg: Any) -> str:
         return base64.b64encode(p.read_bytes()).decode("ascii")
 
 
-def _extract_actor(request: Request) -> Actor:
-    raw_role = request.headers.get("X-Mensura-Role", "researcher").strip().lower()
-    actor_id = request.headers.get("X-Mensura-Actor", "local_user").strip() or "local_user"
-    try:
-        role = Role(raw_role)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid X-Mensura-Role header: {raw_role!r}. Expected one of {[r.value for r in Role]}.",
-        ) from exc
-    return Actor(actor_id=actor_id, role=role)
+def _record_to_dict(r: ScoreRecord) -> dict[str, Any]:
+    if hasattr(r, "model_dump"):
+        return dict(r.model_dump())
+    return dict(r.dict())
 
 
-def create_app(*, db_path: str | Path | None = None) -> FastAPI:
-    """Create a configured, self-contained MENSURA FastAPI application."""
+def _serialize_annotation_ws(ws: AnnotationWorkspace) -> dict[str, Any]:
+    return {
+        "project_id": ws.project_id,
+        "benchmark_id": ws.benchmark_id,
+        "metric_name": ws.metric_name,
+        "rubric_version": ws.rubric_version,
+        "tasks": [
+            {
+                "task_id": t.task_id,
+                "item_id": t.item_id,
+                "system_id": t.system_id,
+                "prompt_preview": t.prompt_preview,
+                "output_preview": t.output_preview,
+                "rubric_version": t.rubric_version,
+                "gold_label": t.gold_label,
+                "is_gold_check": t.is_gold_check,
+            }
+            for t in ws.tasks.values()
+        ],
+        "assignments": [
+            {
+                "assignment_id": a.assignment_id,
+                "task_id": a.task_id,
+                "annotator_id": a.annotator_id,
+                "randomization_seed": a.randomization_seed,
+                "presentation_order": a.presentation_order,
+            }
+            for a in ws.assignments.values()
+        ],
+        "responses": [
+            {
+                "assignment_id": r.assignment_id,
+                "task_id": r.task_id,
+                "annotator_id": r.annotator_id,
+                "score": r.score,
+                "rationale": r.rationale,
+                "submitted_utc": r.submitted_utc,
+            }
+            for r in ws.responses.values()
+        ],
+        "adjudications": [
+            {
+                "decision_id": d.decision_id,
+                "task_id": d.task_id,
+                "reviewer_id": d.reviewer_id,
+                "final_score": d.final_score,
+                "reason_code": d.reason_code,
+                "decided_utc": d.decided_utc,
+            }
+            for d in ws.adjudications.values()
+        ],
+    }
+
+
+def _deserialize_annotation_ws(data: dict[str, Any]) -> AnnotationWorkspace:
+    from mensura.annotation import AdjudicationDecision, AnnotatorResponse, Assignment
+
+    ws = AnnotationWorkspace(
+        project_id=data["project_id"],
+        benchmark_id=data["benchmark_id"],
+        metric_name=data["metric_name"],
+        rubric_version=data["rubric_version"],
+    )
+    ws.add_tasks([AnnotationTask(**t) for t in data.get("tasks", [])])
+    for a in data.get("assignments", []):
+        asg = Assignment(**a)
+        ws.assignments[asg.assignment_id] = asg
+    for r in data.get("responses", []):
+        resp = AnnotatorResponse(**r)
+        ws.responses[resp.assignment_id] = resp
+    for d in data.get("adjudications", []):
+        orig = tuple(r for r in ws.responses.values() if r.task_id == d["task_id"])
+        ws.adjudications[d["task_id"]] = AdjudicationDecision(
+            decision_id=d["decision_id"],
+            task_id=d["task_id"],
+            reviewer_id=d["reviewer_id"],
+            final_score=float(d["final_score"]),
+            reason_code=d["reason_code"],
+            original_responses=orig,
+            decided_utc=d["decided_utc"],
+        )
+    return ws
+
+
+def create_app(
+    *,
+    db_path: str | Path | None = None,
+    auth_provider: TokenAuthProvider | None = None,
+    mode: str | None = None,
+) -> FastAPI:
+    """Create a configured, durable, authenticated MENSURA FastAPI application."""
     app = FastAPI(
         title="MENSURA Evaluation Measurement & Platform API",
         version=__version__,
@@ -121,6 +215,17 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
     )
 
     resolved_db = db_path if db_path is not None else os.environ.get("MENSURA_DB_PATH", ":memory:")
+    store = MetadataStore(db_path=resolved_db)
+    store.migrate_up()
+    if store._conn.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0] == 0:
+        store.create_workspace("Default Research Workspace", "system")
+
+    auth = auth_provider if auth_provider is not None else TokenAuthProvider.from_env(mode=mode)
+
+    @app.exception_handler(AuthenticationErrorMensura)
+    async def _auth_err(_request: Request, exc: AuthenticationErrorMensura) -> JSONResponse:
+        return JSONResponse(status_code=401, content={"detail": redact_text(exc.format_user_message())})
+
     @app.exception_handler(PermissionErrorMensura)
     async def _perm_err(_request: Request, exc: PermissionErrorMensura) -> JSONResponse:
         return JSONResponse(status_code=403, content={"detail": redact_text(exc.format_user_message())})
@@ -157,15 +262,24 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
     async def _type_err(_request: Request, exc: TypeError) -> JSONResponse:
         return JSONResponse(status_code=400, content={"detail": redact_text(str(exc))})
 
-    store = MetadataStore(db_path=resolved_db)
-    store.migrate_up()
-    if store._conn.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0] == 0:
-        store.create_workspace("Default Research Workspace", "system")
+    def _authorize(request: Request, permission: str, resource_type: str, resource_id: str = "*") -> Actor:
+        actor = auth.authenticate(
+            request.headers.get("Authorization"),
+            audit_store=store,
+            resource_type=resource_type,
+        )
+        require_permission(
+            actor,
+            permission,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            audit_store=store,
+        )
+        return actor
 
-    # In-memory session stores (no arbitrary filesystem persistence)
-    datasets: dict[str, dict[str, Any]] = {}
-    experiments: list[dict[str, Any]] = []
-    trace_spans: list[SpanRecord] = []
+    # -------------------------------------------------------------------------
+    # Health & Dashboard
+    # -------------------------------------------------------------------------
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard() -> HTMLResponse:
@@ -178,8 +292,11 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "max_upload_bytes": MAX_UPLOAD_BYTES,
+            "deployment_mode": auth.mode,
+            "auth_enforced": auth.is_enforced,
+            "persistence_backend": store.dialect,
             "schema_version": store.current_schema_version(),
+            "max_upload_bytes": MAX_UPLOAD_BYTES,
             "backends": {
                 "balanced_mom": EvidenceStatus.STABLE.value,
                 "crossed_reml": EvidenceStatus.STABLE.value,
@@ -203,26 +320,24 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
                 "efficiency",
                 "slices",
                 "workbench",
+                "reports",
             ],
         }
 
     # -------------------------------------------------------------------------
-    # Core Baseline Endpoints (Preserved 100% Compatible)
+    # Core Dataset, Diagnostics, Analysis & Lifecycle Endpoints (Durable SQLite)
     # -------------------------------------------------------------------------
 
     @app.post("/api/datasets/import")
     async def import_dataset(request: Request) -> JSONResponse:
+        _authorize(request, "dataset:write", "dataset")
         body = await request.body()
         if len(body) > MAX_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=413,
                 detail=f"Payload exceeds maximum upload limit ({MAX_UPLOAD_BYTES} bytes).",
             )
-        try:
-            payload = json.loads(body.decode("utf-8"))
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {exc}") from exc
-
+        payload = json.loads(body.decode("utf-8"))
         if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
             raise HTTPException(
                 status_code=400,
@@ -235,29 +350,24 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
                 detail=f"Record count must be between 1 and {MAX_RECORDS}, got {len(raw_records)}.",
             )
 
-        try:
-            validated = validate_records(raw_records)
-        except MensuraError as exc:
-            raise HTTPException(status_code=422, detail=redact_text(exc.format_user_message())) from exc
-
+        validated = validate_records(raw_records)
         dataset_id = f"ds_{uuid.uuid4().hex[:10]}"
         name = redact_text(str(payload.get("name") or dataset_id))
         _, diag = diagnose_design(validated)
-
         lossy_flags = sorted({flag for r in validated for flag in r.lossy_source_flags})
-        datasets[dataset_id] = {
-            "dataset_id": dataset_id,
-            "name": name,
-            "created_utc": datetime.now(timezone.utc).isoformat(),
-            "records": validated,
-            "diagnostics": diag,
-            "lossy_source_flags": lossy_flags,
-        }
+        content_hash = store.save_dataset(
+            dataset_id=dataset_id,
+            name=name,
+            records_dicts=[_record_to_dict(r) for r in validated],
+            diagnostics_dict=diag.to_dict(),
+            lossy_flags=lossy_flags,
+        )
         return JSONResponse(
             _redact_payload(
                 {
                     "dataset_id": dataset_id,
                     "name": name,
+                    "content_hash": content_hash,
                     "n_records": len(validated),
                     "outcome_types": list(diag.outcome_types),
                     "missing_facets": list(diag.missing_facets),
@@ -268,8 +378,9 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/datasets/sample")
-    def load_sample_dataset() -> JSONResponse:
-        """Load deterministic CPU synthetic fixture into memory for immediate dashboard exploration."""
+    def load_sample_dataset(request: Request) -> JSONResponse:
+        """Load deterministic CPU synthetic fixture into durable SQLite storage."""
+        _authorize(request, "dataset:write", "dataset")
         import numpy as np
 
         from mensura.core.config import make_rng
@@ -313,44 +424,59 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
                                 )
                             )
         dataset_id = f"ds_{uuid.uuid4().hex[:10]}"
+        name = "Synthetic Crossed Sample (seed=2026)"
         _, diag = diagnose_design(recs)
-        datasets[dataset_id] = {
-            "dataset_id": dataset_id,
-            "name": "Synthetic Crossed Sample (seed=2026)",
-            "created_utc": datetime.now(timezone.utc).isoformat(),
-            "records": recs,
-            "diagnostics": diag,
-            "lossy_source_flags": [],
-        }
+        content_hash = store.save_dataset(
+            dataset_id=dataset_id,
+            name=name,
+            records_dicts=[_record_to_dict(r) for r in recs],
+            diagnostics_dict=diag.to_dict(),
+            lossy_flags=[],
+        )
         return JSONResponse(
             {
                 "dataset_id": dataset_id,
-                "name": datasets[dataset_id]["name"],
+                "name": name,
+                "content_hash": content_hash,
                 "n_records": len(recs),
                 "design_diagnostics": diag.to_dict(),
             }
         )
 
     @app.get("/api/datasets/{dataset_id}/diagnose")
-    def get_diagnostics(dataset_id: str) -> JSONResponse:
-        entry = datasets.get(dataset_id)
+    def get_diagnostics(dataset_id: str, request: Request) -> JSONResponse:
+        _authorize(request, "dataset:read", "dataset", dataset_id)
+        entry = store.get_dataset(dataset_id)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"Unknown dataset_id: {dataset_id}")
-        return JSONResponse(_redact_payload(entry["diagnostics"].to_dict()))
+        return JSONResponse(_redact_payload(entry["diagnostics"]))
+
+    @app.get("/api/datasets/{dataset_id}/export")
+    def export_dataset(dataset_id: str, request: Request) -> JSONResponse:
+        _authorize(request, "export:run", "dataset", dataset_id)
+        entry = store.get_dataset(dataset_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"Unknown dataset_id: {dataset_id}")
+        return JSONResponse(_redact_payload(entry))
+
+    @app.delete("/api/datasets/{dataset_id}")
+    def delete_dataset(dataset_id: str, request: Request) -> JSONResponse:
+        _authorize(request, "dataset:delete", "dataset", dataset_id)
+        deleted = store.delete_dataset(dataset_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"Unknown dataset_id: {dataset_id}")
+        return JSONResponse({"deleted": True, "dataset_id": dataset_id})
 
     @app.post("/api/analyze")
     async def run_analysis(request: Request) -> JSONResponse:
-        try:
-            body = await request.json()
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid JSON: {exc}") from exc
-
+        _authorize(request, "experiment:run", "analysis")
+        body = await request.json()
         dataset_id = str(body.get("dataset_id", ""))
-        entry = datasets.get(dataset_id)
+        entry = store.get_dataset(dataset_id)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"Unknown dataset_id: {dataset_id}")
 
-        recs: list[ScoreRecord] = entry["records"]
+        recs = validate_records(entry["records"])
         backend = str(body.get("backend", "reml"))
         components = body.get("components")
         system_a = body.get("system_a")
@@ -358,55 +484,55 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
         target_mde = body.get("target_mde")
         allow_exp = bool(body.get("allow_experimental", False))
 
-        try:
-            if backend == "mom":
-                fit = fit_balanced_mom(recs, components=components)
-            elif backend == "reml":
-                fit = fit_crossed_reml(recs, components=components)
-            elif backend == "glmm":
-                fit = fit_binary_glmm(recs, components=components)
-            else:
-                raise HTTPException(status_code=400, detail=f"Unsupported backend: {backend!r}")
+        if backend == "mom":
+            fit = fit_balanced_mom(recs, components=components)
+        elif backend == "reml":
+            fit = fit_crossed_reml(recs, components=components)
+        elif backend == "glmm":
+            fit = fit_binary_glmm(recs, components=components)
+        else:
+            raise HTTPException(status_code=400, detail=f"Unsupported backend: {backend!r}")
 
-            systems = sorted(fit.fixed_effects.keys())
-            sa = str(system_a or (systems[1] if len(systems) > 1 else systems[0]))
-            sb = str(system_b or systems[0])
+        systems = sorted(fit.fixed_effects.keys())
+        sa = str(system_a or (systems[1] if len(systems) > 1 else systems[0]))
+        sb = str(system_b or systems[0])
 
-            comp = None
-            pw = None
-            alloc = None
-            rho_plot_b64 = None
-            if len(systems) >= 2 and sa != sb:
-                comp = compare_systems_paired(fit, sa, sb, allow_experimental=allow_exp)
-                pw = summarize_power(comp.se_rho0, delta=comp.delta_hat)
-                rho_plot_b64 = _render_plot_b64(plot_rho_sensitivity, comp)
+        comp = None
+        pw = None
+        alloc = None
+        rho_plot_b64 = None
+        if len(systems) >= 2 and sa != sb:
+            comp = compare_systems_paired(fit, sa, sb, allow_experimental=allow_exp)
+            pw = summarize_power(comp.se_rho0, delta=comp.delta_hat)
+            rho_plot_b64 = _render_plot_b64(plot_rho_sensitivity, comp)
 
-            if target_mde is not None:
-                cm = EvaluationCostModel(
-                    cost_per_generation=float(body.get("cost_per_generation", 0.04)),
-                    cost_per_judge_call=float(body.get("cost_per_judge_call", 0.01)),
-                )
-                alloc = optimize_allocation_for_mde(
-                    fit,
-                    cm,
-                    target_mde=float(target_mde),
-                    bounds=AllocationBounds(min_i=10, max_i=120, step_i=10, max_t=4, max_r=3, max_j=4),
-                    allow_experimental=allow_exp,
-                )
-
-            card = EvalCard(
-                title=f"{entry['name']} ({sa} vs {sb})",
-                benchmark_id=recs[0].benchmark_id,
-                metric_name=recs[0].metric_name,
-                design_report=fit.design_report,
-                estimation=fit,
-                comparison=comp,
-                power=pw,
-                allocation=alloc,
+        if target_mde is not None:
+            cm = EvaluationCostModel(
+                cost_per_generation=float(body.get("cost_per_generation", 0.04)),
+                cost_per_judge_call=float(body.get("cost_per_judge_call", 0.01)),
             )
-            vc_plot_b64 = _render_plot_b64(plot_variance_decomposition, fit)
-            exp_id = f"exp_{uuid.uuid4().hex[:10]}"
-            exp_record = {
+            alloc = optimize_allocation_for_mde(
+                fit,
+                cm,
+                target_mde=float(target_mde),
+                bounds=AllocationBounds(min_i=10, max_i=120, step_i=10, max_t=4, max_r=3, max_j=4),
+                allow_experimental=allow_exp,
+            )
+
+        card = EvalCard(
+            title=f"{entry['name']} ({sa} vs {sb})",
+            benchmark_id=recs[0].benchmark_id,
+            metric_name=recs[0].metric_name,
+            design_report=fit.design_report,
+            estimation=fit,
+            comparison=comp,
+            power=pw,
+            allocation=alloc,
+        )
+        vc_plot_b64 = _render_plot_b64(plot_variance_decomposition, fit)
+        exp_id = f"exp_{uuid.uuid4().hex[:10]}"
+        exp_record = _redact_payload(
+            {
                 "experiment_id": exp_id,
                 "dataset_id": dataset_id,
                 "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -420,71 +546,44 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
                     "rho_sensitivity": rho_plot_b64,
                 },
             }
-            experiments.append(exp_record)
-            return JSONResponse(_redact_payload(exp_record))
-
-        except FeatureUnavailableError as exc:
-            raise HTTPException(status_code=501, detail=redact_text(exc.format_user_message())) from exc
-        except (DesignIdentifiabilityError, ValidationGateError) as exc:
-            raise HTTPException(status_code=422, detail=redact_text(exc.format_user_message())) from exc
-        except MensuraError as exc:
-            raise HTTPException(status_code=400, detail=redact_text(exc.format_user_message())) from exc
+        )
+        store.save_experiment(exp_record)
+        return JSONResponse(exp_record)
 
     @app.get("/api/experiments")
-    def list_experiments() -> JSONResponse:
-        summary = [
-            {
-                "experiment_id": e["experiment_id"],
-                "dataset_id": e["dataset_id"],
-                "timestamp_utc": e["timestamp_utc"],
-                "backend": e["backend"],
-                "evidence_status": e["evidence_status"],
-                "n_obs": e["n_obs"],
-            }
-            for e in experiments
-        ]
-        return JSONResponse({"experiments": summary})
+    def list_experiments(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:read", "experiment")
+        return JSONResponse({"experiments": store.list_experiments()})
 
     # -------------------------------------------------------------------------
-    # Platform Expansion Endpoints (RBAC, Audit, B1-B12)
+    # Governance, Workspaces, Audit & Plugins
     # -------------------------------------------------------------------------
 
     @app.get("/api/audit")
     def get_audit_log(request: Request, limit: int = 50) -> JSONResponse:
-        actor = _extract_actor(request)
-        try:
-            require_permission(
-                actor, "audit:read", resource_type="audit_log", audit_store=store
-            )
-        except PermissionErrorMensura as exc:
-            raise HTTPException(status_code=403, detail=exc.format_user_message()) from exc
+        _authorize(request, "audit:read", "audit_log")
         return JSONResponse({"events": store.list_audit_events(limit=min(limit, 200))})
 
     @app.post("/api/workspaces")
     async def create_workspace_endpoint(request: Request) -> JSONResponse:
-        actor = _extract_actor(request)
-        try:
-            require_permission(
-                actor, "workspace:manage", resource_type="workspace", audit_store=store
-            )
-        except PermissionErrorMensura as exc:
-            raise HTTPException(status_code=403, detail=exc.format_user_message()) from exc
+        actor = _authorize(request, "workspace:manage", "workspace")
         body = await request.json()
         name = redact_text(str(body.get("name") or f"Workspace {uuid.uuid4().hex[:6]}"))
         created = store.create_workspace(name, actor.actor_id)
         return JSONResponse(created)
 
     @app.get("/api/plugins")
-    def list_plugins() -> JSONResponse:
+    def list_plugins(request: Request) -> JSONResponse:
+        _authorize(request, "project:read", "plugins")
         return JSONResponse({"plugins": DEFAULT_PLUGIN_REGISTRY.list_all()})
+
+    # -------------------------------------------------------------------------
+    # B1: Trace Intelligence (Durable SQLite)
+    # -------------------------------------------------------------------------
 
     @app.post("/api/traces/import")
     async def import_traces_endpoint(request: Request) -> JSONResponse:
-        actor = _extract_actor(request)
-        try:
-            require_permission(actor, "trace:write", resource_type="traces", audit_store=store)
-        except PermissionErrorMensura as exc:
-            raise HTTPException(status_code=403, detail=exc.format_user_message()) from exc
+        _authorize(request, "trace:write", "traces")
         body_bytes = await request.body()
         if len(body_bytes) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail="Trace payload exceeds upload cap.")
@@ -492,7 +591,7 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
         policy = str(payload.get("payload_policy", "redacted"))
         raw_spans = payload.get("spans", [])
         imported = import_traces(raw_spans, payload_policy=policy)
-        trace_spans.extend(imported)
+        store.save_trace_spans([s.to_dict() for s in imported])
         return JSONResponse(
             _redact_payload(
                 {
@@ -503,15 +602,31 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.get("/api/traces/{trace_id}/tree")
-    def get_trace_tree_endpoint(trace_id: str) -> JSONResponse:
-        try:
-            tree = get_trace_tree(trace_spans, trace_id)
-        except MensuraError as exc:
-            raise HTTPException(status_code=404, detail=exc.format_user_message()) from exc
+    def get_trace_tree_endpoint(trace_id: str, request: Request) -> JSONResponse:
+        _authorize(request, "trace:read", "trace", trace_id)
+        raw_spans = store.get_trace_spans(trace_id)
+        if not raw_spans:
+            raise HTTPException(status_code=404, detail=f"No spans found for trace_id={trace_id!r}")
+        valid_fields = set(SpanRecord.__dataclass_fields__.keys())
+        spans = [SpanRecord(**{k: v for k, v in sp.items() if k in valid_fields}) for sp in raw_spans]
+        tree = get_trace_tree(spans, trace_id)
         return JSONResponse(_redact_payload(tree.to_dict()))
+
+    @app.delete("/api/traces/{trace_id}")
+    def delete_trace_endpoint(trace_id: str, request: Request) -> JSONResponse:
+        _authorize(request, "trace:delete", "trace", trace_id)
+        deleted = store.delete_trace(trace_id)
+        if deleted == 0:
+            raise HTTPException(status_code=404, detail=f"No spans found for trace_id={trace_id!r}")
+        return JSONResponse({"deleted_spans": deleted, "trace_id": trace_id})
+
+    # -------------------------------------------------------------------------
+    # B2 DriftWatch, B3 EvalCI, B4 JudgeLab, B5 BenchmarkGuard
+    # -------------------------------------------------------------------------
 
     @app.post("/api/drift/evaluate")
     async def drift_evaluate_endpoint(request: Request) -> JSONResponse:
+        _authorize(request, "monitor:write", "drift")
         body = await request.json()
         b = body["baseline"]
         c = body["current"]
@@ -545,6 +660,7 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/ci/evaluate")
     async def ci_evaluate_endpoint(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:run", "evalci")
         body = await request.json()
         base_recs = validate_records(body["baseline_records"])
         cand_recs = validate_records(body["candidate_records"])
@@ -559,6 +675,7 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/judges/audit")
     async def judges_audit_endpoint(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:run", "judgelab")
         body = await request.json()
         out: dict[str, Any] = {}
         if "rater_a" in body and "rater_b" in body:
@@ -574,6 +691,7 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/benchmarks/audit")
     async def benchmarks_audit_endpoint(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:run", "benchmark_guard")
         body = await request.json()
         card = build_benchmark_integrity_card(
             benchmark_id=str(body["benchmark_id"]),
@@ -583,8 +701,116 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
         )
         return JSONResponse(_redact_payload(card.to_dict()))
 
+    # -------------------------------------------------------------------------
+    # B6: HumanReview Blind Annotation Workspace (Durable SQLite)
+    # -------------------------------------------------------------------------
+
+    @app.post("/api/annotations/workspaces")
+    async def create_annotation_workspace(request: Request) -> JSONResponse:
+        _authorize(request, "annotation:manage", "annotation_workspace")
+        body = await request.json()
+        ws_id = f"ann_{uuid.uuid4().hex[:10]}"
+        ws = AnnotationWorkspace(
+            project_id=str(body.get("project_id", "proj_default")),
+            benchmark_id=str(body["benchmark_id"]),
+            metric_name=str(body.get("metric_name", "human_score")),
+            rubric_version=str(body.get("rubric_version", "v1")),
+        )
+        ws.add_tasks([AnnotationTask(**t) for t in body.get("tasks", [])])
+        store.put_entity("annotation_workspace", ws_id, "latest", _serialize_annotation_ws(ws))
+        return JSONResponse({"workspace_id": ws_id, "n_tasks": len(ws.tasks)})
+
+    @app.post("/api/annotations/workspaces/{ws_id}/assign")
+    async def assign_annotation_tasks(ws_id: str, request: Request) -> JSONResponse:
+        _authorize(request, "annotation:manage", "annotation_workspace", ws_id)
+        ent = store.get_entity("annotation_workspace", ws_id)
+        if ent is None:
+            raise HTTPException(status_code=404, detail=f"Unknown annotation workspace: {ws_id}")
+        ws = _deserialize_annotation_ws(ent["payload"])
+        body = await request.json()
+        annotators = list(body["annotators"])
+        overlap = int(body.get("overlap_per_task", 2))
+        assigns = ws.create_balanced_assignments(annotators, overlap_per_task=overlap, seed=int(body.get("seed", 42)))
+        store.put_entity("annotation_workspace", ws_id, "latest", _serialize_annotation_ws(ws))
+        return JSONResponse(
+            {
+                "workspace_id": ws_id,
+                "assignments": [
+                    {"assignment_id": a.assignment_id, "task_id": a.task_id, "annotator_id": a.annotator_id}
+                    for a in assigns
+                ],
+            }
+        )
+
+    @app.get("/api/annotations/workspaces/{ws_id}/tasks/{assignment_id}")
+    def get_blind_task(ws_id: str, assignment_id: str, request: Request, annotator_id: str) -> JSONResponse:
+        _authorize(request, "annotation:submit", "annotation_task", assignment_id)
+        ent = store.get_entity("annotation_workspace", ws_id)
+        if ent is None:
+            raise HTTPException(status_code=404, detail=f"Unknown annotation workspace: {ws_id}")
+        ws = _deserialize_annotation_ws(ent["payload"])
+        return JSONResponse(_redact_payload(ws.get_blind_task_view(assignment_id, annotator_id)))
+
+    @app.post("/api/annotations/workspaces/{ws_id}/submit")
+    async def submit_annotation(ws_id: str, request: Request) -> JSONResponse:
+        _authorize(request, "annotation:submit", "annotation_workspace", ws_id)
+        ent = store.get_entity("annotation_workspace", ws_id)
+        if ent is None:
+            raise HTTPException(status_code=404, detail=f"Unknown annotation workspace: {ws_id}")
+        ws = _deserialize_annotation_ws(ent["payload"])
+        body = await request.json()
+        resp = ws.submit_response(
+            assignment_id=str(body["assignment_id"]),
+            annotator_id=str(body["annotator_id"]),
+            score=float(body["score"]),
+            rationale=str(body.get("rationale", "")),
+        )
+        store.put_entity("annotation_workspace", ws_id, "latest", _serialize_annotation_ws(ws))
+        return JSONResponse(
+            {
+                "assignment_id": resp.assignment_id,
+                "task_id": resp.task_id,
+                "score": resp.score,
+                "disagreement_queue": ws.disagreement_queue(),
+            }
+        )
+
+    @app.post("/api/annotations/workspaces/{ws_id}/adjudicate")
+    async def adjudicate_annotation(ws_id: str, request: Request) -> JSONResponse:
+        actor = _authorize(request, "annotation:adjudicate", "annotation_workspace", ws_id)
+        ent = store.get_entity("annotation_workspace", ws_id)
+        if ent is None:
+            raise HTTPException(status_code=404, detail=f"Unknown annotation workspace: {ws_id}")
+        ws = _deserialize_annotation_ws(ent["payload"])
+        body = await request.json()
+        dec = ws.adjudicate(
+            task_id=str(body["task_id"]),
+            reviewer_id=actor.actor_id,
+            final_score=float(body["final_score"]),
+            reason_code=str(body.get("reason_code", "rubric_adjudication")),
+        )
+        store.put_entity("annotation_workspace", ws_id, "latest", _serialize_annotation_ws(ws))
+        return JSONResponse(
+            {"decision_id": dec.decision_id, "task_id": dec.task_id, "final_score": dec.final_score}
+        )
+
+    @app.get("/api/annotations/workspaces/{ws_id}/export")
+    def export_annotations(ws_id: str, request: Request) -> JSONResponse:
+        _authorize(request, "export:run", "annotation_workspace", ws_id)
+        ent = store.get_entity("annotation_workspace", ws_id)
+        if ent is None:
+            raise HTTPException(status_code=404, detail=f"Unknown annotation workspace: {ws_id}")
+        ws = _deserialize_annotation_ws(ent["payload"])
+        recs = ws.export_pseudonymous_score_records()
+        return JSONResponse(_redact_payload({"n_records": len(recs), "records": [_record_to_dict(r) for r in recs]}))
+
+    # -------------------------------------------------------------------------
+    # B7 AgentEval & B8 Multimodal
+    # -------------------------------------------------------------------------
+
     @app.post("/api/agents/evaluate")
     async def agents_evaluate_endpoint(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:run", "agenteval")
         body = await request.json()
         trajs: list[AgentTrajectory] = []
         for t in body.get("trajectories", []):
@@ -617,8 +843,53 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
             )
         return JSONResponse(_redact_payload(summarize_agent_runs(trajs)))
 
+    @app.post("/api/multimodal/artifacts")
+    async def register_multimodal_artifact_endpoint(request: Request) -> JSONResponse:
+        _authorize(request, "dataset:write", "media_artifact")
+        raw_body = await request.body()
+        if len(raw_body) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Artifact payload exceeds upload limit.")
+        body = json.loads(raw_body.decode("utf-8"))
+        modality = Modality(str(body["modality"]))
+        mime_type = str(body["mime_type"])
+        raw_bytes = base64.b64decode(str(body["content_base64"]))
+        art = register_media_artifact(
+            modality=modality,
+            mime_type=mime_type,
+            raw_bytes=raw_bytes,
+            metadata=dict(body.get("metadata") or {}),
+        )
+        payload = art.to_dict()
+        store.put_entity("media_artifact", art.artifact_id, "1", payload, art.sha256)
+        return JSONResponse(_redact_payload(payload))
+
+    @app.post("/api/multimodal/metrics")
+    async def multimodal_metrics_endpoint(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:run", "multimodal")
+        body = await request.json()
+        out: dict[str, Any] = {}
+        if "reference" in body and "hypothesis" in body:
+            out["wer"] = score_word_error_rate(str(body["reference"]), str(body["hypothesis"]))
+        if "pred_interval" in body and "true_interval" in body:
+            p = body["pred_interval"]
+            t = body["true_interval"]
+            out["temporal_iou"] = score_temporal_iou((float(p[0]), float(p[1])), (float(t[0]), float(t[1])))
+        if "available_modalities" in body and "required_modalities" in body:
+            out["cross_modal"] = evaluate_cross_modal_consistency(
+                available_modalities={Modality(m) for m in body["available_modalities"]},
+                required_modalities={Modality(m) for m in body["required_modalities"]},
+                text_a=str(body.get("text_a", "")),
+                text_b=str(body.get("text_b", "")),
+            )
+        return JSONResponse(_redact_payload(out))
+
+    # -------------------------------------------------------------------------
+    # B9 Efficiency & B10 Slices
+    # -------------------------------------------------------------------------
+
     @app.post("/api/efficiency/summarize")
     async def efficiency_summarize_endpoint(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:run", "efficiency")
         body = await request.json()
         price_sheet = PriceSheet(**body["price_sheet"]) if body.get("price_sheet") else None
         obs = [ResourceObservation(**o) for o in body.get("observations", [])]
@@ -629,21 +900,103 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/slices/analyze")
     async def slices_analyze_endpoint(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:run", "slices")
         body = await request.json()
         dataset_id = str(body.get("dataset_id", ""))
-        entry = datasets.get(dataset_id)
+        entry = store.get_dataset(dataset_id)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"Unknown dataset_id: {dataset_id}")
+        recs = validate_records(entry["records"])
         cols = list(body.get("slice_columns", []))
         min_cell = int(body.get("min_cell_count", 10))
         mult = str(body.get("multiplicity", "bh"))
-        out = analyze_slices(
-            entry["records"],
-            slice_columns=cols,
-            min_cell_count=min_cell,
-            multiplicity=mult,
-        )
+        out = analyze_slices(recs, slice_columns=cols, min_cell_count=min_cell, multiplicity=mult)
         return JSONResponse(_redact_payload(out))
+
+    # -------------------------------------------------------------------------
+    # B11 Workbench & B12 Reproduction Reports (Durable SQLite)
+    # -------------------------------------------------------------------------
+
+    @app.post("/api/workbench/runs")
+    async def workbench_create_run(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:run", "workbench_run")
+        body = await request.json()
+        run_id = f"run_{uuid.uuid4().hex[:10]}"
+        exp = ExperimentRun(
+            run_id=run_id,
+            name=redact_text(str(body["name"])),
+            model_id=str(body["model_id"]),
+            benchmark_id=str(body["benchmark_id"]),
+            config=dict(body.get("config") or {}),
+            preregistered_primary_metric=str(body.get("preregistered_primary_metric", "score")),
+            seed=int(body.get("seed", 42)),
+            data_hash=str(body.get("data_hash", "unspecified")),
+            code_commit=str(body.get("code_commit", "local")),
+            status="queued",
+        )
+        payload = exp.to_dict()
+        store.put_entity("workbench_run", run_id, "latest", payload, exp.fingerprint)
+        return JSONResponse(_redact_payload(payload))
+
+    @app.post("/api/workbench/runs/{run_id}/complete")
+    async def workbench_complete_run(run_id: str, request: Request) -> JSONResponse:
+        _authorize(request, "experiment:run", "workbench_run", run_id)
+        ent = store.get_entity("workbench_run", run_id)
+        if ent is None:
+            raise HTTPException(status_code=404, detail=f"Unknown workbench run_id: {run_id}")
+        run_data = dict(ent["payload"])
+        if run_data.get("status") == "completed":
+            raise HTTPException(status_code=409, detail="Completed ExperimentRun is immutable; record an amendment instead.")
+        body = await request.json()
+        run_data["status"] = "completed"
+        run_data["metrics"] = dict(body.get("metrics") or {})
+        store.put_entity("workbench_run", run_id, "latest", run_data)
+        return JSONResponse(_redact_payload(run_data))
+
+    @app.get("/api/workbench/runs")
+    def workbench_list_runs(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:read", "workbench_run")
+        return JSONResponse({"runs": [e["payload"] for e in store.list_entities("workbench_run")]})
+
+    @app.post("/api/reports/bundle")
+    async def reports_create_bundle(request: Request) -> JSONResponse:
+        _authorize(request, "export:run", "reproduction_bundle")
+        body = await request.json()
+        run_id = str(body.get("run_id") or f"run_{uuid.uuid4().hex[:8]}")
+        exp = ExperimentRun(
+            run_id=run_id,
+            name=redact_text(str(body.get("name", "MENSURA Study"))),
+            model_id=str(body.get("model_id", "model_v1")),
+            benchmark_id=str(body.get("benchmark_id", "bench_v1")),
+            config=dict(body.get("config") or {}),
+            preregistered_primary_metric=str(body.get("metric", "score")),
+            seed=int(body.get("seed", 42)),
+            data_hash=str(body.get("data_hash", "unspecified")),
+            code_commit=str(body.get("code_commit", "local")),
+            status="completed",
+            metrics=dict(body.get("metrics") or {}),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = build_reproduction_bundle(
+                bundle_dir=tmp,
+                experiment=exp,
+                input_files=[],
+                commands=list(body.get("commands") or ["mensura status"]),
+            )
+            report_html = (Path(tmp) / "report.html").read_text(encoding="utf-8")
+        bundle_id = f"bnd_{uuid.uuid4().hex[:10]}"
+        stored = {"bundle_id": bundle_id, "manifest": manifest, "report_html": report_html}
+        store.put_entity("reproduction_bundle", bundle_id, "1", stored)
+        return JSONResponse(_redact_payload(stored))
+
+    @app.get("/api/reports/bundles")
+    def reports_list_bundles(request: Request) -> JSONResponse:
+        _authorize(request, "experiment:read", "reproduction_bundle")
+        items = [
+            {"bundle_id": e["payload"]["bundle_id"], "manifest": e["payload"]["manifest"]}
+            for e in store.list_entities("reproduction_bundle")
+        ]
+        return JSONResponse({"bundles": items})
 
     return app
 

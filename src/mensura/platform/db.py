@@ -1,11 +1,13 @@
-"""SQLite metadata store with explicit reversible schema migrations (Local Developer Mode).
+"""Durable SQLite metadata & artifact store with reversible versioned migrations.
 
-Designed behind a clean repository abstraction so deployments can upgrade to
-PostgreSQL without changing domain logic. Never stores raw secrets.
+Uses standard ANSI SQL DDL designed behind a clean repository abstraction so
+server deployments can migrate to PostgreSQL without changing domain logic.
+Never stores raw secrets or unsanitized local filesystem paths.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import uuid
@@ -85,11 +87,53 @@ MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
         DROP TABLE IF EXISTS jobs;
         """,
     ),
+    (
+        3,
+        "v3_durable_datasets_experiments_traces_annotations",
+        """
+        CREATE TABLE IF NOT EXISTS datasets (
+            dataset_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            records_json TEXT NOT NULL,
+            diagnostics_json TEXT NOT NULL,
+            lossy_flags_json TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            created_utc TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS experiments (
+            experiment_id TEXT PRIMARY KEY,
+            dataset_id TEXT NOT NULL,
+            backend TEXT NOT NULL,
+            evidence_status TEXT NOT NULL,
+            n_obs INTEGER NOT NULL,
+            payload_json TEXT NOT NULL,
+            timestamp_utc TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS trace_spans (
+            trace_id TEXT NOT NULL,
+            span_id TEXT NOT NULL,
+            span_json TEXT NOT NULL,
+            created_utc TEXT NOT NULL,
+            PRIMARY KEY (trace_id, span_id)
+        );
+        """,
+        """
+        DROP TABLE IF EXISTS trace_spans;
+        DROP TABLE IF EXISTS experiments;
+        DROP TABLE IF EXISTS datasets;
+        """,
+    ),
 )
 
 
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 class MetadataStore:
-    """SQLite-backed metadata store with explicit versioned migrations."""
+    """Durable SQLite-backed store with versioned migrations and PostgreSQL-compatible schema."""
+
+    dialect: str = "sqlite"
 
     def __init__(self, db_path: str | Path = ":memory:") -> None:
         self.db_path = str(db_path)
@@ -98,6 +142,8 @@ class MetadataStore:
         self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON;")
+        if self.db_path != ":memory:":
+            self._conn.execute("PRAGMA journal_mode = WAL;")
         self._ensure_migration_table()
         self.migrate_up()
 
@@ -146,7 +192,11 @@ class MetadataStore:
             reverted.append(ver)
         return reverted
 
-    def create_workspace(self, name: str, owner_id: str, settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    # --- Workspaces & Projects ---
+
+    def create_workspace(
+        self, name: str, owner_id: str, settings: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         ws_id = f"ws_{uuid.uuid4().hex[:10]}"
         now = datetime.now(timezone.utc).isoformat()
         self._conn.execute(
@@ -174,6 +224,8 @@ class MetadataStore:
         else:
             rows = self._conn.execute("SELECT * FROM projects ORDER BY created_utc DESC").fetchall()
         return [dict(r) for r in rows]
+
+    # --- Audit Log ---
 
     def record_audit_event(
         self,
@@ -215,16 +267,39 @@ class MetadataStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def put_entity(self, entity_type: str, entity_id: str, version: str, payload: dict[str, Any], content_hash: str) -> None:
+    # --- Generic Versioned Entity Store (Workspaces/Models/Benchmarks/Runs/Artifacts/Bundles/Annotations) ---
+
+    def put_entity(
+        self,
+        entity_type: str,
+        entity_id: str,
+        version: str,
+        payload: dict[str, Any],
+        content_hash: str | None = None,
+    ) -> str:
         now = datetime.now(timezone.utc).isoformat()
+        payload_json = json.dumps(payload, sort_keys=True)
+        digest = content_hash or _sha256_text(payload_json)
         self._conn.execute(
             """
             INSERT OR REPLACE INTO entity_store (entity_type, entity_id, version, payload_json, content_hash, created_utc)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (entity_type, entity_id, version, json.dumps(payload, sort_keys=True), content_hash, now),
+            (entity_type, entity_id, version, payload_json, digest, now),
         )
         self._conn.commit()
+        return digest
+
+    def get_entity(self, entity_type: str, entity_id: str, version: str = "latest") -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM entity_store WHERE entity_type = ? AND entity_id = ? AND version = ?",
+            (entity_type, entity_id, version),
+        ).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        item["payload"] = json.loads(item.pop("payload_json"))
+        return item
 
     def list_entities(self, entity_type: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
@@ -236,6 +311,120 @@ class MetadataStore:
             item["payload"] = json.loads(item.pop("payload_json"))
             out.append(item)
         return out
+
+    def delete_entity(self, entity_type: str, entity_id: str) -> bool:
+        cur = self._conn.execute(
+            "DELETE FROM entity_store WHERE entity_type = ? AND entity_id = ?",
+            (entity_type, entity_id),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    # --- Durable Datasets ---
+
+    def save_dataset(
+        self,
+        *,
+        dataset_id: str,
+        name: str,
+        records_dicts: list[dict[str, Any]],
+        diagnostics_dict: dict[str, Any],
+        lossy_flags: list[str],
+    ) -> str:
+        now = datetime.now(timezone.utc).isoformat()
+        rec_json = json.dumps(records_dicts, sort_keys=True)
+        digest = _sha256_text(rec_json)
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO datasets
+            (dataset_id, name, records_json, diagnostics_json, lossy_flags_json, content_hash, created_utc)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                dataset_id,
+                redact_text(name),
+                rec_json,
+                json.dumps(diagnostics_dict, sort_keys=True),
+                json.dumps(lossy_flags),
+                digest,
+                now,
+            ),
+        )
+        self._conn.commit()
+        return digest
+
+    def get_dataset(self, dataset_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM datasets WHERE dataset_id = ?", (dataset_id,)).fetchone()
+        if row is None:
+            return None
+        return {
+            "dataset_id": row["dataset_id"],
+            "name": row["name"],
+            "records": json.loads(row["records_json"]),
+            "diagnostics": json.loads(row["diagnostics_json"]),
+            "lossy_source_flags": json.loads(row["lossy_flags_json"]),
+            "content_hash": row["content_hash"],
+            "created_utc": row["created_utc"],
+        }
+
+    def delete_dataset(self, dataset_id: str) -> bool:
+        cur = self._conn.execute("DELETE FROM datasets WHERE dataset_id = ?", (dataset_id,))
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    # --- Durable Experiments ---
+
+    def save_experiment(self, exp_record: dict[str, Any]) -> None:
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO experiments
+            (experiment_id, dataset_id, backend, evidence_status, n_obs, payload_json, timestamp_utc)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                exp_record["experiment_id"],
+                exp_record["dataset_id"],
+                exp_record["backend"],
+                exp_record["evidence_status"],
+                int(exp_record["n_obs"]),
+                json.dumps(exp_record, sort_keys=True),
+                exp_record["timestamp_utc"],
+            ),
+        )
+        self._conn.commit()
+
+    def list_experiments(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT experiment_id, dataset_id, timestamp_utc, backend, evidence_status, n_obs "
+            "FROM experiments ORDER BY timestamp_utc DESC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- Durable Trace Spans ---
+
+    def save_trace_spans(self, spans_dicts: list[dict[str, Any]]) -> int:
+        now = datetime.now(timezone.utc).isoformat()
+        for sp in spans_dicts:
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO trace_spans (trace_id, span_id, span_json, created_utc)
+                VALUES (?, ?, ?, ?)
+                """,
+                (sp["trace_id"], sp["span_id"], json.dumps(sp, sort_keys=True), now),
+            )
+        self._conn.commit()
+        return len(spans_dicts)
+
+    def get_trace_spans(self, trace_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT span_json FROM trace_spans WHERE trace_id = ?", (trace_id,)
+        ).fetchall()
+        return [json.loads(r["span_json"]) for r in rows]
+
+    def delete_trace(self, trace_id: str) -> int:
+        cur = self._conn.execute("DELETE FROM trace_spans WHERE trace_id = ?", (trace_id,))
+        self._conn.commit()
+        return cur.rowcount
 
     def close(self) -> None:
         self._conn.close()

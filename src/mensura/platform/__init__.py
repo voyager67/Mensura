@@ -1,12 +1,21 @@
-"""Platform foundation exports (Workstream 1)."""
+"""MENSURA Shared Platform Foundation: SQLite/PostgreSQL-ready Metadata Store, Auth/RBAC, Jobs, Plugins."""
 
-from mensura.platform.auth import Actor, PermissionErrorMensura, Role, has_permission, require_permission
+from mensura.platform.auth import (
+    Actor,
+    AuthenticationErrorMensura,
+    PermissionErrorMensura,
+    Role,
+    TokenAuthProvider,
+    has_permission,
+    require_permission,
+)
 from mensura.platform.db import MIGRATIONS, MetadataStore
 from mensura.platform.jobs import JobManager, JobRecord, JobStatus
 from mensura.platform.plugins import DEFAULT_PLUGIN_REGISTRY, PluginDescriptor, PluginRegistry
 
 __all__ = [
     "Actor",
+    "AuthenticationErrorMensura",
     "DEFAULT_PLUGIN_REGISTRY",
     "JobManager",
     "JobRecord",
@@ -17,6 +26,7 @@ __all__ = [
     "PluginDescriptor",
     "PluginRegistry",
     "Role",
+    "TokenAuthProvider",
     "has_permission",
     "require_permission",
 ]

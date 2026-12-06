@@ -11,55 +11,59 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
-    header { padding: 14px 24px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
-    header h1 { margin: 0; font-size: 1.15rem; letter-spacing: 0.04em; }
-    .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 999px; background: #0284c7; color: #fff; }
-    nav { display: flex; gap: 6px; padding: 10px 24px; border-bottom: 1px solid var(--border); flex-wrap: wrap; background: #162033; }
-    nav button { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 7px 14px; border-radius: 6px; cursor: pointer; font-weight: 500; }
+    header { padding: 12px 24px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    header h1 { margin: 0; font-size: 1.1rem; letter-spacing: 0.04em; }
+    .badge { font-size: 0.75rem; padding: 3px 9px; border-radius: 999px; background: #0284c7; color: #fff; }
+    nav { display: flex; gap: 5px; padding: 8px 20px; border-bottom: 1px solid var(--border); flex-wrap: wrap; background: #162033; }
+    nav button { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 6px 11px; border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 0.85rem; }
     nav button.active { background: var(--panel); color: var(--accent); border-color: var(--border); }
-    main { max-width: 1200px; margin: 20px auto; padding: 0 20px 40px; }
+    main { max-width: 1240px; margin: 18px auto; padding: 0 20px 40px; }
     .tab { display: none; }
     .tab.active { display: block; }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
-    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-    button.primary { background: var(--accent); color: #0f172a; border: none; padding: 9px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; }
-    select, input, textarea { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
-    pre { background: #0b1120; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.82rem; color: #e2e8f0; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    button.primary { background: var(--accent); color: #0f172a; border: none; padding: 8px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    select, input, textarea { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; }
+    pre { background: #0b1120; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.8rem; color: #e2e8f0; max-height: 420px; }
     .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-top: 12px; }
     .plots img { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
-    .muted { color: var(--muted); font-size: 0.9rem; }
+    .muted { color: var(--muted); font-size: 0.88rem; }
   </style>
 </head>
 <body>
   <header>
-    <h1>MENSURA &mdash; Evaluation &amp; Measurement Infrastructure</h1>
-    <span class="badge" id="health-badge">Checking API...</span>
+    <h1>MENSURA &mdash; Measurement-Theoretic Evaluation Platform</h1>
+    <div class="row">
+      <input id="bearer-token" type="password" placeholder="Optional Bearer Token" style="width: 200px;" />
+      <span class="badge" id="health-badge">Checking API...</span>
+    </div>
   </header>
   <nav>
-    <button class="active" onclick="openTab('core', this)">Core REML &amp; EvalCard</button>
+    <button class="active" onclick="openTab('core', this)">Core REML</button>
     <button onclick="openTab('traces', this)">B1: Traces</button>
-    <button onclick="openTab('drift', this)">B2: DriftWatch</button>
+    <button onclick="openTab('drift-ci', this)">B2/B3: Drift &amp; EvalCI</button>
     <button onclick="openTab('judges', this)">B4/B5: Judges &amp; Integrity</button>
-    <button onclick="openTab('slices', this)">B10: Slices</button>
+    <button onclick="openTab('human', this)">B6: HumanReview</button>
+    <button onclick="openTab('agents-mm', this)">B7/B8: Agents &amp; Multimodal</button>
+    <button onclick="openTab('eff-slices', this)">B9/B10: Efficiency &amp; Slices</button>
+    <button onclick="openTab('workbench', this)">B11/B12: Workbench &amp; Reports</button>
     <button onclick="openTab('audit', this)">Governance &amp; Audit</button>
   </nav>
   <main>
     <section id="tab-core" class="tab active">
       <div class="card">
-        <h3>1. Load Dataset &amp; Run Measurement Analysis</h3>
+        <h3>Core Crossed-Facet Measurement (M1&ndash;M8)</h3>
         <div class="row">
           <button class="primary" onclick="loadSample()">Load Synthetic Crossed Sample</button>
           <select id="backend-select">
             <option value="reml">Crossed REML (STABLE)</option>
             <option value="mom">Balanced MoM (STABLE)</option>
           </select>
-          <input id="target-mde" type="number" step="0.05" value="0.25" placeholder="Target MDE" />
+          <input id="target-mde" type="number" step="0.05" value="0.25" />
           <button class="primary" onclick="runAnalysis()">Run REML + Comparison + D-Study</button>
+          <button class="primary" onclick="exportDataset()">Export Dataset JSON</button>
         </div>
         <p class="muted" id="dataset-status">No dataset loaded yet.</p>
-      </div>
-      <div class="card">
-        <h3>EvalCard &amp; Variance Decomposition</h3>
         <div class="plots" id="plots"></div>
         <pre id="analysis-output">Run an analysis to view the structured EvalCard.</pre>
       </div>
@@ -67,60 +71,100 @@
 
     <section id="tab-traces" class="tab">
       <div class="card">
-        <h3>B1: Trace Intelligence (OpenTelemetry GenAI / MLflow)</h3>
-        <p class="muted">Import spans via <code>POST /api/traces/import</code> and inspect critical path &amp; error waterfall.</p>
-        <div class="row">
-          <button class="primary" onclick="runSampleTrace()">Import &amp; Inspect Sample Agent Trace</button>
-        </div>
-        <pre id="trace-output">Click to import a sample multi-span trace.</pre>
+        <h3>B1: Trace Intelligence (OpenTelemetry GenAI / MLflow, Durable SQLite)</h3>
+        <button class="primary" onclick="runSampleTrace()">Import &amp; Inspect Sample Agent Trace</button>
+        <pre id="trace-output">Click to import and inspect a multi-span trace.</pre>
       </div>
     </section>
 
-    <section id="tab-drift" class="tab">
+    <section id="tab-drift-ci" class="tab">
       <div class="card">
-        <h3>B2: DriftWatch Monitoring</h3>
-        <button class="primary" onclick="runSampleDrift()">Run Sample Drift Check (KS + Wasserstein + PSI + Welch)</button>
-        <pre id="drift-output">Click to evaluate a sample baseline vs shifted window.</pre>
+        <h3>B2: DriftWatch &amp; B3: EvalCI Regression Gate</h3>
+        <div class="row">
+          <button class="primary" onclick="runSampleDrift()">Run DriftWatch Check</button>
+          <button class="primary" onclick="runSampleCI()">Run EvalCI Paired Gate</button>
+        </div>
+        <pre id="drift-ci-output">Run DriftWatch or EvalCI against live backend endpoints.</pre>
       </div>
     </section>
 
     <section id="tab-judges" class="tab">
       <div class="card">
-        <h3>B4 JudgeLab &amp; B5 BenchmarkGuard</h3>
+        <h3>B4: JudgeLab &amp; B5: BenchmarkGuard</h3>
         <div class="row">
-          <button class="primary" onclick="runSampleIntegrity()">Build Sample Benchmark Integrity Card</button>
+          <button class="primary" onclick="runSampleJudge()">Run JudgeLab Reliability &amp; Calibration</button>
+          <button class="primary" onclick="runSampleIntegrity()">Build Benchmark Integrity Card</button>
         </div>
-        <pre id="integrity-output">Fingerprints only — zero raw benchmark text is persisted.</pre>
+        <pre id="judges-output">Zero raw benchmark item text is persisted in Integrity Cards.</pre>
       </div>
     </section>
 
-    <section id="tab-slices" class="tab">
+    <section id="tab-human" class="tab">
       <div class="card">
-        <h3>B10: Stratified Slice Analysis (Descriptive Only, Small-Cell Suppressed)</h3>
-        <button class="primary" onclick="runSlices()">Analyze Loaded Sample by `domain`</button>
-        <pre id="slices-output">Load the synthetic sample dataset first, then analyze slices.</pre>
+        <h3>B6: HumanReview Blind Annotation Workspace (Durable SQLite)</h3>
+        <div class="row">
+          <button class="primary" onclick="runHumanReviewFlow()">Create Workspace, Assign Blind, Submit &amp; Export</button>
+        </div>
+        <pre id="human-output">Executes real blind-view, submission, adjudication, and pseudonymous ScoreRecord export.</pre>
+      </div>
+    </section>
+
+    <section id="tab-agents-mm" class="tab">
+      <div class="card">
+        <h3>B7: AgentEval &amp; B8: Multimodal Evaluation</h3>
+        <div class="row">
+          <button class="primary" onclick="runSampleAgent()">Evaluate Agent Trajectory</button>
+          <input id="mm-ref" value="the quick brown fox" />
+          <input id="mm-hyp" value="the quick red fox" />
+          <button class="primary" onclick="runSampleMultimodal()">Compute WER &amp; Temporal IoU</button>
+        </div>
+        <pre id="agents-mm-output">Run real AgentEval or Multimodal scoring endpoints.</pre>
+      </div>
+    </section>
+
+    <section id="tab-eff-slices" class="tab">
+      <div class="card">
+        <h3>B9: Efficiency &amp; Pareto + B10: Stratified Slices</h3>
+        <div class="row">
+          <button class="primary" onclick="runSampleEfficiency()">Summarize Efficiency &amp; Pareto Frontier</button>
+          <button class="primary" onclick="runSlices()">Analyze Loaded Sample by `domain`</button>
+        </div>
+        <pre id="eff-slices-output">Efficiency separates measured vs estimated cost; slices enforce small-cell suppression.</pre>
+      </div>
+    </section>
+
+    <section id="tab-workbench" class="tab">
+      <div class="card">
+        <h3>B11: Experiment Studio &amp; B12: Reproduction Reports</h3>
+        <div class="row">
+          <input id="wb-name" value="Ablation Study v1" />
+          <button class="primary" onclick="runWorkbenchFlow()">Create &amp; Complete Run + Build HTML Bundle</button>
+        </div>
+        <pre id="workbench-output">Persists immutable run &amp; reproduction manifest in SQLite.</pre>
       </div>
     </section>
 
     <section id="tab-audit" class="tab">
       <div class="card">
-        <h3>Platform Governance, Plugins &amp; RBAC Audit Log</h3>
+        <h3>Platform Governance, Plugins &amp; Authenticated Audit Log</h3>
+        <p class="muted">Audit log inspection requires a server-verified <code>admin</code> or <code>owner</code> Bearer token in the header bar.</p>
         <div class="row">
-          <label for="rbac-role" class="muted">Role:</label>
-          <select id="rbac-role">
-            <option value="admin" selected>admin (audit:read allowed)</option>
-            <option value="researcher">researcher (403 on audit)</option>
-            <option value="viewer">viewer (read-only)</option>
-          </select>
-          <button class="primary" onclick="loadAudit()">Refresh Audit Log</button>
+          <button class="primary" onclick="loadAudit()">Fetch Audit Log</button>
+          <button class="primary" onclick="loadPlugins()">List Registered Plugins</button>
         </div>
-        <pre id="audit-output">Click to inspect recent RBAC audit events.</pre>
+        <pre id="audit-output">Click to query /api/audit or /api/plugins.</pre>
       </div>
     </section>
   </main>
 
   <script>
     let currentDatasetId = null;
+    function authHeaders(extra = {}) {
+      const tok = document.getElementById('bearer-token').value.trim();
+      const h = { ...extra };
+      if (tok) h['Authorization'] = 'Bearer ' + tok;
+      return h;
+    }
     function openTab(id, btn) {
       document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
       document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
@@ -130,13 +174,23 @@
     async function checkHealth() {
       const r = await fetch('/api/health');
       const d = await r.json();
-      document.getElementById('health-badge').textContent = `v${d.version} · SQLite schema v${d.schema_version}`;
+      document.getElementById('health-badge').textContent = `v${d.version} · ${d.deployment_mode} · SQLite v${d.schema_version}`;
     }
     async function loadSample() {
-      const r = await fetch('/api/datasets/sample', { method: 'POST' });
+      const r = await fetch('/api/datasets/sample', { method: 'POST', headers: authHeaders() });
       const d = await r.json();
-      currentDatasetId = d.dataset_id;
-      document.getElementById('dataset-status').textContent = `Loaded ${d.name} (${d.n_records} records, id=${d.dataset_id})`;
+      if (r.ok) {
+        currentDatasetId = d.dataset_id;
+        document.getElementById('dataset-status').textContent = `Loaded ${d.name} (${d.n_records} records, id=${d.dataset_id})`;
+      } else {
+        document.getElementById('dataset-status').textContent = `HTTP ${r.status}: ${d.detail}`;
+      }
+    }
+    async function exportDataset() {
+      if (!currentDatasetId) await loadSample();
+      const r = await fetch(`/api/datasets/${currentDatasetId}/export`, { headers: authHeaders() });
+      const d = await r.json();
+      document.getElementById('analysis-output').textContent = JSON.stringify({ dataset_id: d.dataset_id, content_hash: d.content_hash, n_records: (d.records || []).length }, null, 2);
     }
     async function runAnalysis() {
       if (!currentDatasetId) await loadSample();
@@ -144,11 +198,11 @@
       const target_mde = parseFloat(document.getElementById('target-mde').value);
       const r = await fetch('/api/analyze', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ dataset_id: currentDatasetId, backend, target_mde })
       });
       const d = await r.json();
-      document.getElementById('analysis-output').textContent = JSON.stringify(d.evalcard, null, 2);
+      document.getElementById('analysis-output').textContent = JSON.stringify(d.evalcard || d, null, 2);
       const plots = document.getElementById('plots');
       plots.innerHTML = '';
       if (d.plots_png_base64 && d.plots_png_base64.variance_decomposition) {
@@ -161,7 +215,7 @@
     async function runSampleTrace() {
       await fetch('/api/traces/import', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           payload_policy: 'redacted',
           spans: [
@@ -170,7 +224,7 @@
           ]
         })
       });
-      const r = await fetch('/api/traces/tr_demo/tree');
+      const r = await fetch('/api/traces/tr_demo/tree', { headers: authHeaders() });
       document.getElementById('trace-output').textContent = JSON.stringify(await r.json(), null, 2);
     }
     async function runSampleDrift() {
@@ -178,39 +232,114 @@
       const curr = Array.from({length: 30}, (_, i) => 0.62 + (i % 5) * 0.01);
       const r = await fetch('/api/drift/evaluate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           monitor_id: 'demo_mon',
           baseline: { window_id: 'w0', start_utc: '2026-11-01', end_utc: '2026-11-07', model_version: 'v1', benchmark_version: 'b1', metric_name: 'accuracy', scores: base },
           current:  { window_id: 'w1', start_utc: '2026-11-08', end_utc: '2026-11-14', model_version: 'v1', benchmark_version: 'b1', metric_name: 'accuracy', scores: curr }
         })
       });
-      document.getElementById('drift-output').textContent = JSON.stringify(await r.json(), null, 2);
+      document.getElementById('drift-ci-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function runSampleCI() {
+      const base = Array.from({length: 20}, (_, i) => ({ benchmark_id: 'ci_b', metric_name: 'acc', system_id: 'base', item_id: 'i'+i, score: 0.80 + (i%4)*0.01, outcome_type: 'continuous' }));
+      const cand = Array.from({length: 20}, (_, i) => ({ benchmark_id: 'ci_b', metric_name: 'acc', system_id: 'cand', item_id: 'i'+i, score: 0.82 + (i%4)*0.01, outcome_type: 'continuous' }));
+      const r = await fetch('/api/ci/evaluate', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ baseline_records: base, candidate_records: cand, primary_metric: 'acc' })
+      });
+      document.getElementById('drift-ci-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function runSampleJudge() {
+      const r = await fetch('/api/judges/audit', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ rater_a: [1,1,0,0,1,0], rater_b: [1,1,0,1,1,0], judge_probs: [0.1,0.2,0.8,0.9,0.15,0.25,0.85,0.92], gold_labels: [0,0,1,1,0,0,1,1] })
+      });
+      document.getElementById('judges-output').textContent = JSON.stringify(await r.json(), null, 2);
     }
     async function runSampleIntegrity() {
       const r = await fetch('/api/benchmarks/audit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ benchmark_id: 'demo_bench', version: '1.0', items: { q1: 'What is the capital of France?', q2: 'what is the capital of france', q3: 'Compute 12 * 14.' } })
+      });
+      document.getElementById('judges-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function runHumanReviewFlow() {
+      const c = await (await fetch('/api/annotations/workspaces', {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ benchmark_id: 'b_hr', tasks: [{ task_id: 't1', item_id: 'i1', system_id: 'sys_hidden', prompt_preview: 'Summarize X', output_preview: 'Summary', rubric_version: 'v1' }] })
+      })).json();
+      const a = await (await fetch(`/api/annotations/workspaces/${c.workspace_id}/assign`, {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ annotators: ['ann_1', 'ann_2'], overlap_per_task: 2 })
+      })).json();
+      const first = a.assignments[0];
+      const blind = await (await fetch(`/api/annotations/workspaces/${c.workspace_id}/tasks/${first.assignment_id}?annotator_id=${first.annotator_id}`, { headers: authHeaders() })).json();
+      await fetch(`/api/annotations/workspaces/${c.workspace_id}/submit`, {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ assignment_id: first.assignment_id, annotator_id: first.annotator_id, score: 0.85, rationale: 'Clear' })
+      });
+      const exp = await (await fetch(`/api/annotations/workspaces/${c.workspace_id}/export`, { headers: authHeaders() })).json();
+      document.getElementById('human-output').textContent = JSON.stringify({ workspace_id: c.workspace_id, blind_view: blind, exported: exp }, null, 2);
+    }
+    async function runSampleAgent() {
+      const r = await fetch('/api/agents/evaluate', {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ trajectories: [{ run_id: 'r1', agent_id: 'a1', task_id: 't1', environment: { env_name: 'code', version: '1.0' }, steps: [{ step_index: 0, action_type: 'tool_call', tool_call: { tool_name: 'grep', arguments_valid: true, succeeded: true }, tokens: 120, cost_usd: 0.002, latency_ms: 95 }], task_completed: true }] })
+      });
+      document.getElementById('agents-mm-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function runSampleMultimodal() {
+      const r = await fetch('/api/multimodal/metrics', {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ reference: document.getElementById('mm-ref').value, hypothesis: document.getElementById('mm-hyp').value, pred_interval: [1.0, 5.0], true_interval: [3.0, 7.0] })
+      });
+      document.getElementById('agents-mm-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function runSampleEfficiency() {
+      const r = await fetch('/api/efficiency/summarize', {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          benchmark_id: 'demo_bench',
-          version: '1.0',
-          items: { q1: 'What is the capital of France?', q2: 'what is the capital of france', q3: 'Compute 12 * 14.' }
+          price_sheet: { provider: 'acme', model: 'm1', effective_date: '2026-12-01', currency: 'USD', usd_per_1k_input_tokens: 0.002, usd_per_1k_output_tokens: 0.006, source_provenance: 'public' },
+          observations: [{ system_id: 's1', latency_ms: 140, input_tokens: 500, output_tokens: 100, succeeded: true, quality_score: 0.88 }],
+          pareto_points: [{ id: 'A', mean_quality_score: 0.90, cost_per_request_usd: 0.02, latency_ms_p95: 200 }, { id: 'B', mean_quality_score: 0.85, cost_per_request_usd: 0.03, latency_ms_p95: 250 }]
         })
       });
-      document.getElementById('integrity-output').textContent = JSON.stringify(await r.json(), null, 2);
+      document.getElementById('eff-slices-output').textContent = JSON.stringify(await r.json(), null, 2);
     }
     async function runSlices() {
       if (!currentDatasetId) await loadSample();
       const r = await fetch('/api/slices/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ dataset_id: currentDatasetId, slice_columns: ['domain'], min_cell_count: 10 })
       });
-      document.getElementById('slices-output').textContent = JSON.stringify(await r.json(), null, 2);
+      document.getElementById('eff-slices-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function runWorkbenchFlow() {
+      const name = document.getElementById('wb-name').value;
+      const run = await (await fetch('/api/workbench/runs', {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ name, model_id: 'm1', benchmark_id: 'b1', preregistered_primary_metric: 'accuracy' })
+      })).json();
+      const done = await (await fetch(`/api/workbench/runs/${run.run_id}/complete`, {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ metrics: { accuracy: 0.87 } })
+      })).json();
+      const bundle = await (await fetch('/api/reports/bundle', {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ run_id: run.run_id, name, model_id: 'm1', benchmark_id: 'b1', metrics: { accuracy: 0.87 } })
+      })).json();
+      document.getElementById('workbench-output').textContent = JSON.stringify({ run: done, bundle_id: bundle.bundle_id, manifest: bundle.manifest }, null, 2);
     }
     async function loadAudit() {
-      const role = document.getElementById('rbac-role').value;
-      const r = await fetch('/api/audit', { headers: { 'X-Mensura-Role': role, 'X-Mensura-Actor': 'dashboard_user' } });
+      const r = await fetch('/api/audit', { headers: authHeaders() });
+      document.getElementById('audit-output').textContent = `HTTP ${r.status}\n` + JSON.stringify(await r.json(), null, 2);
+    }
+    async function loadPlugins() {
+      const r = await fetch('/api/plugins', { headers: authHeaders() });
       document.getElementById('audit-output').textContent = `HTTP ${r.status}\n` + JSON.stringify(await r.json(), null, 2);
     }
     checkHealth();

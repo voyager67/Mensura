@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0rc2] - 2026-12-06
+### Final Internal Closure & Security/Persistence Hardening
+- **Security (Auth & RBAC)**: Removed caller-supplied `X-Mensura-Role` header trust; implemented server-validated `TokenAuthProvider` (constant-time Bearer token auth), fail-closed `production` mode when unconfigured, least-privilege `local_dev` separation, and full 5-role RBAC test coverage.
+- **Security (AgentEval Sandbox)**: Restricted `run_sandboxed_agent_fixture()` to trusted local fixtures with POSIX `RLIMIT_CPU`/`RLIMIT_FSIZE`/`RLIMIT_CORE` caps and clean timeout handling; raises `FeatureUnavailableError` when `allow_untrusted_code=True`.
+- **Durable Persistence (SQLite v3)**: Added reversible Migration v3 (`datasets`, `experiments`, `trace_spans`) and migrated all FastAPI datasets, experiments, traces, annotation workspaces, media artifacts, workbench runs, and reproduction bundles to durable SQLite storage with explicit delete/export endpoints.
+- **API & Dashboard Completion**: Added missing B6 HumanReview, B8 Multimodal, B11 Workbench, and B12 Report Bundle REST routes and completed the 9-tab browser dashboard wired to live backend endpoints.
+- **Release Verifier & External Handoff**: Upgraded `scripts/verify_release.py` to 5-state gate reporting (`INTERNAL_PASSED`, `INTERNAL_FAILED`, `ENV_BLOCKED`, `EXTERNAL_PASSED`, `EXTERNAL_NOT_RUN`), reconciled all docs to `66/66` tests across `14` modules, and added `docs/release_audit/EXTERNAL_VALIDATION_HANDOFF.md`.
+
 ## [0.2.0rc1] - 2026-12-06
 ### Platform Expansion (Integrated on top of v0.1.0rc1 — Zero Regressions)
 - **Shared Platform Foundation (`mensura.platform`)**: SQLite `MetadataStore` with WAL/FK and reversible versioned migrations (`migrate_up`/`migrate_down`), RBAC (`Role`, `Actor`, `require_permission` with audit trail), idempotent `JobManager`, and `PluginRegistry`.

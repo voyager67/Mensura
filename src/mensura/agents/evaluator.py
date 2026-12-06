@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
 import numpy as np
 
+from mensura.core.errors import FeatureUnavailableError
 from mensura.core.logging import redact_text
 
 FAILURE_TAXONOMY: tuple[str, ...] = (
@@ -220,18 +222,65 @@ def run_sandboxed_agent_fixture(
     code_snippet: str,
     *,
     timeout_seconds: float = 3.0,
+    allow_untrusted_code: bool = False,
+    max_cpu_seconds: int = 2,
+    max_file_bytes: int = 1024 * 1024,
 ) -> dict[str, Any]:
-    """Execute untrusted toy agent fixture in an isolated subprocess stripped of host env secrets."""
-    proc = subprocess.run(
-        [sys.executable, "-I", "-c", code_snippet],
-        env={"PYTHONUNBUFFERED": "1"},  # Strips all host API keys / secrets!
-        capture_output=True,
-        text=True,
-        timeout=timeout_seconds,
-    )
-    return {
-        "returncode": proc.returncode,
-        "stdout": redact_text(proc.stdout.strip()),
-        "stderr": redact_text(proc.stderr.strip()),
-        "sandbox_isolated_env": True,
-    }
+    """Execute a TRUSTED local agent fixture in a resource-limited subprocess.
+
+    Security honesty invariant:
+    - Arbitrary untrusted code execution (`allow_untrusted_code=True`) requires a hardened
+      container/seccomp/network-isolated sandbox backend and raises FeatureUnavailableError
+      rather than silently downgrading to an ordinary subprocess.
+    - Trusted local fixtures run in a fresh temp directory with stripped environment variables
+      and POSIX RLIMIT_CPU / RLIMIT_FSIZE / RLIMIT_CORE caps.
+    """
+    if allow_untrusted_code:
+        raise FeatureUnavailableError(
+            "Arbitrary untrusted code execution is UNAVAILABLE: no hardened container/seccomp/network-isolated sandbox backend is configured.",
+            remedy="Restrict execution to trusted local fixtures (`allow_untrusted_code=False`) or run inside an external hardened container sandbox.",
+        )
+
+    preexec = None
+    try:
+        import resource
+
+        def _apply_limits() -> None:
+            resource.setrlimit(resource.RLIMIT_CPU, (max_cpu_seconds, max_cpu_seconds))
+            resource.setrlimit(resource.RLIMIT_FSIZE, (max_file_bytes, max_file_bytes))
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+        preexec = _apply_limits
+    except ImportError:
+        preexec = None
+
+    with tempfile.TemporaryDirectory() as tmp_cwd:
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-I", "-c", code_snippet],
+                cwd=tmp_cwd,
+                env={"PYTHONUNBUFFERED": "1"},
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+                preexec_fn=preexec,
+            )
+            return {
+                "returncode": proc.returncode,
+                "timed_out": False,
+                "stdout": redact_text(proc.stdout.strip()),
+                "stderr": redact_text(proc.stderr.strip()),
+                "sandbox_isolated_env": True,
+                "isolation_level": "trusted_fixture_rlimit_subprocess",
+                "safe_for_untrusted_code": False,
+            }
+        except subprocess.TimeoutExpired as exc:
+            return {
+                "returncode": -1,
+                "timed_out": True,
+                "stdout": redact_text((exc.stdout or "").strip() if isinstance(exc.stdout, str) else ""),
+                "stderr": f"Execution timed out after {timeout_seconds}s.",
+                "sandbox_isolated_env": True,
+                "isolation_level": "trusted_fixture_rlimit_subprocess",
+                "safe_for_untrusted_code": False,
+            }

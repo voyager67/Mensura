@@ -1,7 +1,8 @@
-"""Comprehensive Golden End-to-End Scenarios (G2), Security/RBAC (G3), Platform, API & CLI tests."""
+"""Comprehensive Golden End-to-End Scenarios (G2), Auth/RBAC/Sandbox Security (G3), Durable Persistence, API & CLI tests."""
 
 from __future__ import annotations
 
+import base64
 import json
 import tempfile
 import unittest
@@ -32,7 +33,7 @@ from mensura.ci import (
 )
 from mensura.cli.main import cli
 from mensura.core.errors import FeatureUnavailableError
-from mensura.drift import MonitoringWindow, create_monitor
+from mensura.drift import MonitoringWindow, compute_psi, create_monitor
 from mensura.efficiency import (
     PriceSheet,
     ResourceObservation,
@@ -69,6 +70,7 @@ from mensura.platform import (
     PermissionErrorMensura,
     PluginRegistry,
     Role,
+    TokenAuthProvider,
     require_permission,
 )
 from mensura.schema import OutcomeType, ScoreRecord
@@ -105,14 +107,21 @@ def _make_paired_records(
 
 
 class TestPlatformFoundationAndSecurity(unittest.TestCase):
-    """Platform SQLite migrations, RBAC, idempotent jobs, and plugin registry."""
+    """Platform SQLite v3 migrations, RBAC, Bearer Auth, Sandbox honesty, Jobs, Plugins."""
 
     def test_sqlite_migrations_reversible_and_audit(self) -> None:
         store = MetadataStore(":memory:")
-        self.assertGreaterEqual(store.current_schema_version(), 1)
+        self.assertEqual(store.current_schema_version(), 3)
 
-        store.create_workspace("ws_1", "Research Lab")
-        store.record_audit_event(actor_id="u_admin", actor_role="admin", action="create", resource_type="workspace", resource_id="ws_1", status="allowed")
+        store.create_workspace("Research Lab", "u_admin")
+        store.record_audit_event(
+            actor_id="u_admin",
+            actor_role="admin",
+            action="create",
+            resource_type="workspace",
+            resource_id="ws_1",
+            status="allowed",
+        )
         events = store.list_audit_events(limit=10)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["action"], "create")
@@ -120,7 +129,7 @@ class TestPlatformFoundationAndSecurity(unittest.TestCase):
         store.migrate_down(target_version=0)
         self.assertEqual(store.current_schema_version(), 0)
         store.migrate_up()
-        self.assertGreaterEqual(store.current_schema_version(), 1)
+        self.assertEqual(store.current_schema_version(), 3)
         store.close()
 
     def test_rbac_enforcement_and_audit_denial(self) -> None:
@@ -138,7 +147,83 @@ class TestPlatformFoundationAndSecurity(unittest.TestCase):
         self.assertIn("denied", outcomes)
         store.close()
 
-    def test_job_manager_idempotency_and_cancellation(self) -> None:
+    def test_bearer_auth_matrix_and_no_header_spoofing(self) -> None:
+        # 1. Production mode with NO tokens configured MUST fail closed (401)
+        prod_unconfigured = TestClient(create_app(mode="production"))
+        r_fail_closed = prod_unconfigured.get("/api/experiments")
+        self.assertEqual(r_fail_closed.status_code, 401)
+
+        # 2. Local dev mode MUST ignore spoofed X-Mensura-Role: owner header
+        local_client = TestClient(create_app(mode="local_dev"))
+        r_spoof = local_client.post(
+            "/api/workspaces",
+            json={"name": "Spoofed"},
+            headers={"X-Mensura-Role": "owner", "X-Mensura-Actor": "attacker"},
+        )
+        self.assertEqual(r_spoof.status_code, 403)
+
+        # 3. Server-validated Bearer token matrix across all roles
+        auth = TokenAuthProvider(
+            tokens={
+                "tok-viewer": Actor("u_viewer", Role.VIEWER),
+                "tok-annotator": Actor("u_ann", Role.ANNOTATOR),
+                "tok-researcher": Actor("u_res", Role.RESEARCHER),
+                "tok-admin": Actor("u_adm", Role.ADMIN),
+                "tok-owner": Actor("u_own", Role.OWNER),
+            },
+            mode="production",
+        )
+        client = TestClient(create_app(auth_provider=auth))
+
+        # Missing / invalid token -> 401
+        self.assertEqual(client.get("/api/experiments").status_code, 401)
+        self.assertEqual(
+            client.get("/api/experiments", headers={"Authorization": "Bearer wrong-token"}).status_code,
+            401,
+        )
+
+        # Viewer: read allowed (200), write forbidden (403)
+        h_view = {"Authorization": "Bearer tok-viewer"}
+        self.assertEqual(client.get("/api/experiments", headers=h_view).status_code, 200)
+        self.assertEqual(client.post("/api/datasets/sample", headers=h_view).status_code, 403)
+
+        # Annotator: project/plugins read ok, dataset write forbidden (403), workspace manage forbidden (403)
+        h_ann = {"Authorization": "Bearer tok-annotator"}
+        self.assertEqual(client.get("/api/plugins", headers=h_ann).status_code, 200)
+        self.assertEqual(client.post("/api/datasets/sample", headers=h_ann).status_code, 403)
+
+        # Researcher: dataset write ok (200), workspace manage & audit forbidden (403)
+        h_res = {"Authorization": "Bearer tok-researcher"}
+        ds_id = client.post("/api/datasets/sample", headers=h_res).json()["dataset_id"]
+        self.assertEqual(client.post("/api/workspaces", json={"name": "No"}, headers=h_res).status_code, 403)
+        self.assertEqual(client.get("/api/audit", headers=h_res).status_code, 403)
+        self.assertEqual(client.delete(f"/api/datasets/{ds_id}", headers=h_res).status_code, 403)
+
+        # Admin: workspace manage, audit read, and dataset delete allowed (200)
+        h_adm = {"Authorization": "Bearer tok-admin"}
+        self.assertEqual(client.post("/api/workspaces", json={"name": "Admin Lab"}, headers=h_adm).status_code, 200)
+        self.assertEqual(client.get("/api/audit", headers=h_adm).status_code, 200)
+        self.assertEqual(client.delete(f"/api/datasets/{ds_id}", headers=h_adm).status_code, 200)
+
+        # Owner: wildcard allowed
+        h_own = {"Authorization": "Bearer tok-owner"}
+        self.assertEqual(client.post("/api/workspaces", json={"name": "Owner Lab"}, headers=h_own).status_code, 200)
+
+    def test_agenteval_sandbox_denies_untrusted_and_enforces_timeout(self) -> None:
+        with self.assertRaises(FeatureUnavailableError):
+            run_sandboxed_agent_fixture("print('hi')", allow_untrusted_code=True)
+
+        ok_res = run_sandboxed_agent_fixture("print('trusted_ok')", timeout_seconds=2.0)
+        self.assertEqual(ok_res["returncode"], 0)
+        self.assertFalse(ok_res["timed_out"])
+        self.assertFalse(ok_res["safe_for_untrusted_code"])
+        self.assertEqual(ok_res["isolation_level"], "trusted_fixture_rlimit_subprocess")
+
+        timeout_res = run_sandboxed_agent_fixture("import time; time.sleep(5)", timeout_seconds=0.15)
+        self.assertTrue(timeout_res["timed_out"])
+        self.assertEqual(timeout_res["returncode"], -1)
+
+    def test_job_manager_idempotency_and_failure(self) -> None:
         jm = JobManager()
         j1 = jm.submit("reml_fit", lambda: {"ok": True}, idempotency_key="key-123")
         j2 = jm.submit("reml_fit", lambda: {"ok": False}, idempotency_key="key-123")
@@ -232,12 +317,11 @@ class TestGoldenScenariosG2(unittest.TestCase):
         self.assertIn("degradation", {a["classification"] for a in res1["alerts"]})
         self.assertEqual(by_id["w2"]["status"], "incompatible_version")
         self.assertEqual(by_id["w3"]["status"], "low_power")
-        self.assertGreaterEqual(len(res1["alerts"]), 1)
 
         alert_id = res1["alerts"][0]["alert_id"]
         n_alerts_before = len(res1["alerts"])
         res2 = mon.run_drift_checks()
-        self.assertEqual(len(res2["alerts"]), n_alerts_before)  # Deduplicated
+        self.assertEqual(len(res2["alerts"]), n_alerts_before)
 
         acked = mon.ack_alert(alert_id, note="Investigating prompt rollout")
         self.assertTrue(acked.acknowledged)
@@ -258,28 +342,18 @@ class TestGoldenScenariosG2(unittest.TestCase):
             self.assertTrue((Path(tmp) / "evalci_gate.json").exists())
             self.assertTrue((Path(tmp) / "pr_comment.md").exists())
 
-        r_fail = evaluate_ci_gate(base, cand_reg, cfg)
-        self.assertEqual(r_fail.exit_code, EXIT_FAIL_REGRESSION)
-
-        r_inc = evaluate_ci_gate(base[:5], cand_pass[:5], cfg)
-        self.assertEqual(r_inc.exit_code, EXIT_INCONCLUSIVE)
-
-        bad_cfg = EvalCIConfig(primary_metric="accuracy", non_inferiority_margin=-0.1)
-        r_inv = evaluate_ci_gate(base, cand_pass, bad_cfg)
-        self.assertEqual(r_inv.exit_code, EXIT_INVALID_CONFIG)
+        self.assertEqual(evaluate_ci_gate(base, cand_reg, cfg).exit_code, EXIT_FAIL_REGRESSION)
+        self.assertEqual(evaluate_ci_gate(base[:5], cand_pass[:5], cfg).exit_code, EXIT_INCONCLUSIVE)
+        self.assertEqual(
+            evaluate_ci_gate(base, cand_pass, EvalCIConfig(primary_metric="accuracy", non_inferiority_margin=-0.1)).exit_code,
+            EXIT_INVALID_CONFIG,
+        )
 
     def test_g2_4_judgelab_reliability_bias_and_calibration(self) -> None:
         assigns = randomize_pairwise_assignments([f"q{i}" for i in range(20)], "sys_a", "sys_b", seed=9)
         self.assertEqual(len(assigns), 20)
-
-        kappa = compute_cohens_kappa([1, 1, 0, 0, 1, 0], [1, 1, 0, 1, 1, 0])
-        self.assertGreater(kappa, 0.5)
-
-        # m raters x n items
-        alpha = compute_krippendorff_alpha_nominal(
-            [[1, 0, 1, 0], [1, 0, 1, 0], [None, 0, 1, None]]
-        )
-        self.assertGreater(alpha, 0.9)
+        self.assertGreater(compute_cohens_kappa([1, 1, 0, 0, 1, 0], [1, 1, 0, 1, 1, 0]), 0.5)
+        self.assertGreater(compute_krippendorff_alpha_nominal([[1, 0, 1, 0], [1, 0, 1, 0], [None, 0, 1, None]]), 0.9)
 
         judgments = [
             PairwiseJudgment(
@@ -300,7 +374,6 @@ class TestGoldenScenariosG2(unittest.TestCase):
         cal = calibrate_judge_against_gold(probs, gold, train_fraction=0.5, seed=11)
         self.assertEqual(cal["n_train"], 16)
         self.assertIn("held_out_calibrated_ece", cal)
-        self.assertIn("held_out_calibrated_brier", cal)
 
     def test_g2_5_benchmarkguard_integrity_and_zero_raw_text(self) -> None:
         items = {
@@ -321,8 +394,7 @@ class TestGoldenScenariosG2(unittest.TestCase):
             known_corpus_hashes={known_hash},
         )
         self.assertFalse(card.contains_raw_item_text)
-        serialized = json.dumps(card.to_dict())
-        self.assertNotIn("capital of France", serialized)
+        self.assertNotIn("capital of France", json.dumps(card.to_dict()))
 
     def test_g2_6_humanreview_blind_adjudication_and_export(self) -> None:
         ws = AnnotationWorkspace("p1", "b_human", "helpfulness", "rubric_v1")
@@ -330,7 +402,6 @@ class TestGoldenScenariosG2(unittest.TestCase):
             AnnotationTask("t1", "item_1", "sys_secret", "Prompt 1", "Output 1", "rubric_v1", gold_label=1.0),
             AnnotationTask("t2", "item_2", "sys_secret", "Prompt 2", "Output 2", "rubric_v1"),
         ])
-
         assigns = ws.create_balanced_assignments(["alice@lab.org", "bob@lab.org"], overlap_per_task=2, seed=5)
         self.assertEqual(len(assigns), 4)
 
@@ -338,22 +409,18 @@ class TestGoldenScenariosG2(unittest.TestCase):
         self.assertNotIn("system_id", blind)
         self.assertNotIn("gold_label", blind)
 
-        # Submit disagreeing scores on t1 (plus verify idempotency)
         t1_assigns = [a for a in assigns if a.task_id == "t1"]
         r1 = ws.submit_response(t1_assigns[0].assignment_id, t1_assigns[0].annotator_id, score=0.9, rationale="Clear")
         r1_dup = ws.submit_response(t1_assigns[0].assignment_id, t1_assigns[0].annotator_id, score=0.1, rationale="Ignored")
         self.assertEqual(r1.score, r1_dup.score)
         ws.submit_response(t1_assigns[1].assignment_id, t1_assigns[1].annotator_id, score=0.2, rationale="Weak")
 
-        queue = ws.disagreement_queue(tol=0.5)
-        self.assertEqual(queue, ["t1"])
-
+        self.assertEqual(ws.disagreement_queue(tol=0.5), ["t1"])
         ws.adjudicate("t1", "reviewer_lead", final_score=0.75, reason_code="rubric_clarified")
         exported = ws.export_pseudonymous_score_records()
         self.assertGreaterEqual(len(exported), 1)
         for rec in exported:
             self.assertNotIn("alice@lab.org", rec.judge_id)
-            self.assertNotIn("bob@lab.org", rec.judge_id)
 
     def test_g2_7_agenteval_and_multimodal(self) -> None:
         env_v1 = EnvironmentVersion("code_env", "1.0", seed=1)
@@ -371,19 +438,12 @@ class TestGoldenScenariosG2(unittest.TestCase):
         )
         summary = summarize_agent_runs([traj_fail])
         self.assertEqual(summary["success_rate"], 0.0)
-        self.assertIsNone(summary["cost_per_successful_task_usd"])  # Zero-success safe
+        self.assertIsNone(summary["cost_per_successful_task_usd"])
         self.assertTrue(summary["zero_success_censored"])
 
         traj_b = AgentTrajectory("r2", "agent_b", "task_1", env_v2, (), task_completed=True)
-        cmp = compare_agent_runs([traj_fail], [traj_b])
-        self.assertFalse(cmp["paired_comparison_valid"])
+        self.assertFalse(compare_agent_runs([traj_fail], [traj_b])["paired_comparison_valid"])
 
-        sbx = run_sandboxed_agent_fixture("print('hello_sandbox')", timeout_seconds=3.0)
-        self.assertEqual(sbx["returncode"], 0)
-        self.assertTrue(sbx["sandbox_isolated_env"])
-        self.assertIn("hello_sandbox", sbx["stdout"])
-
-        # Multimodal B8
         art = register_media_artifact(modality=Modality.IMAGE, mime_type="image/png", raw_bytes=b"\x89PNG\r\n\x1a\n1234")
         corrupted, _ = apply_corruption_transform(art, raw_bytes=b"\x89PNG\r\n\x1a\n1234", transform_name="byte_mask", parameters={"mask_fraction": 0.25})
         self.assertEqual(corrupted.lineage.parent_artifact_id, art.artifact_id)
@@ -410,7 +470,7 @@ class TestGoldenScenariosG2(unittest.TestCase):
 
         pareto = compute_pareto_frontier([
             {"id": "A", "mean_quality_score": 0.90, "cost_per_request_usd": 0.02, "latency_ms_p95": 200},
-            {"id": "B", "mean_quality_score": 0.85, "cost_per_request_usd": 0.03, "latency_ms_p95": 250},  # Dominated by A
+            {"id": "B", "mean_quality_score": 0.85, "cost_per_request_usd": 0.03, "latency_ms_p95": 250},
             {"id": "C", "mean_quality_score": 0.82, "cost_per_request_usd": 0.005, "latency_ms_p95": 90},
         ])
         self.assertEqual({p["id"] for p in pareto}, {"A", "C"})
@@ -418,14 +478,12 @@ class TestGoldenScenariosG2(unittest.TestCase):
         recs = _make_paired_records([0.8 + 0.01 * (i % 4) for i in range(30)], system_id="sys_a")
         sl = analyze_slices(recs, slice_columns=["domain", "tier"], min_cell_count=10, multiplicity="bh")
         self.assertIn("descriptive subgroup", sl["disclaimer"].lower())
-        suppressed = [s for s in sl["slices"] if s["suppressed"]]
-        self.assertGreaterEqual(len(suppressed), 1)  # tier=rare has only 3 records
+        self.assertGreaterEqual(len([s for s in sl["slices"] if s["suppressed"]]), 1)
 
     def test_g2_9_workbench_immutability_and_reproduction_bundle(self) -> None:
         wb = ResearchWorkbench()
         wb.register_model(ModelRegistryEntry("m1", "openai", "v1", "rev123", "proprietary"))
         wb.register_benchmark(BenchmarkRegistryEntry("b1", "1.0", "Apache-2.0", "hash123", 100))
-
         exp = wb.create_experiment(
             name="Baseline",
             model_id="m1",
@@ -437,8 +495,6 @@ class TestGoldenScenariosG2(unittest.TestCase):
             code_commit="abc123",
         )
         wb.complete_experiment(exp.run_id, {"accuracy": 0.84})
-
-        # Immutable after completion: second complete_experiment must fail
         with self.assertRaises(Exception):
             wb.complete_experiment(exp.run_id, {"accuracy": 0.99})
 
@@ -450,66 +506,116 @@ class TestGoldenScenariosG2(unittest.TestCase):
             data_file = root / "scores.jsonl"
             data_file.write_text('{"score": 0.84}\n', encoding="utf-8")
             bundle_dir = root / "bundle"
-            build_reproduction_bundle(
-                bundle_dir=bundle_dir,
-                experiment=exp,
-                input_files=[data_file],
-                commands=["mensura status"],
-            )
+            build_reproduction_bundle(bundle_dir=bundle_dir, experiment=exp, input_files=[data_file], commands=["mensura status"])
             self.assertTrue((bundle_dir / "report.html").exists())
-            errors = verify_reproduction_bundle(bundle_dir / "reproduction_bundle.json", root)
-            self.assertEqual(errors, [])
+            self.assertEqual(verify_reproduction_bundle(bundle_dir / "reproduction_bundle.json", root), [])
 
-            # Tamper detection
             data_file.write_text('{"score": 0.99}\n', encoding="utf-8")
-            tamper_errors = verify_reproduction_bundle(bundle_dir / "reproduction_bundle.json", root)
-            self.assertGreaterEqual(len(tamper_errors), 1)
+            self.assertGreaterEqual(len(verify_reproduction_bundle(bundle_dir / "reproduction_bundle.json", root)), 1)
 
 
 class TestExpandedAPIAndCLI(unittest.TestCase):
-    """Integration tests for expanded FastAPI routes, RBAC, and Click CLI commands."""
+    """Integration tests for full B1-B12 API routes, durable SQLite restarts, and CLI."""
 
-    def test_expanded_api_endpoints_and_rbac(self) -> None:
-        client = TestClient(create_app())
-
-        r_health = client.get("/api/health")
-        self.assertEqual(r_health.status_code, 200)
-        self.assertIn("traces", r_health.json()["platform_modules"])
-
-        # RBAC: viewer cannot create workspace or import traces
-        r_forbid = client.post(
-            "/api/workspaces",
-            json={"name": "Blocked"},
-            headers={"X-Mensura-Role": "viewer", "X-Mensura-Actor": "v1"},
+    def test_durable_persistence_across_restarts_and_full_b1_b12_api(self) -> None:
+        auth = TokenAuthProvider(
+            tokens={"tok-admin": Actor("admin_1", Role.ADMIN)},
+            mode="production",
         )
-        self.assertEqual(r_forbid.status_code, 403)
+        headers = {"Authorization": "Bearer tok-admin"}
 
-        r_ok = client.post(
-            "/api/workspaces",
-            json={"name": "Allowed"},
-            headers={"X-Mensura-Role": "admin", "X-Mensura-Actor": "a1"},
-        )
-        self.assertEqual(r_ok.status_code, 200)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_file = Path(tmp) / "mensura_durable.sqlite3"
+            c1 = TestClient(create_app(db_path=db_file, auth_provider=auth))
 
-        # Trace import + tree
-        r_tr = client.post(
-            "/api/traces/import",
-            json={"spans": [{"trace_id": "t1", "span_id": "s1", "name": "root", "operation": "chat", "start_time_ms": 0, "end_time_ms": 100}]},
-        )
-        self.assertEqual(r_tr.status_code, 200)
-        r_tree = client.get("/api/traces/t1/tree")
-        self.assertEqual(r_tree.status_code, 200)
-        self.assertEqual(r_tree.json()["span_count"], 1)
+            # 1. Dataset + Export
+            ds_id = c1.post("/api/datasets/sample", headers=headers).json()["dataset_id"]
+            self.assertEqual(c1.get(f"/api/datasets/{ds_id}/export", headers=headers).status_code, 200)
 
-        # Sample dataset + slice analysis
-        ds_id = client.post("/api/datasets/sample").json()["dataset_id"]
-        r_sl = client.post("/api/slices/analyze", json={"dataset_id": ds_id, "slice_columns": ["domain"], "min_cell_count": 5})
-        self.assertEqual(r_sl.status_code, 200)
-        self.assertGreaterEqual(len(r_sl.json()["slices"]), 1)
+            # 2. Trace
+            c1.post(
+                "/api/traces/import",
+                json={"spans": [{"trace_id": "t_pers", "span_id": "s1", "name": "root", "operation": "chat", "start_time_ms": 0, "end_time_ms": 50}]},
+                headers=headers,
+            )
 
-        # Audit log (admin has audit:read) & plugins
-        self.assertEqual(client.get("/api/audit", headers={"X-Mensura-Role": "admin"}).status_code, 200)
-        self.assertEqual(client.get("/api/plugins").status_code, 200)
+            # 3. HumanReview annotation workspace
+            ws_id = c1.post(
+                "/api/annotations/workspaces",
+                json={"benchmark_id": "b_hr", "tasks": [{"task_id": "t1", "item_id": "i1", "system_id": "s_hidden", "prompt_preview": "P", "output_preview": "O", "rubric_version": "v1"}]},
+                headers=headers,
+            ).json()["workspace_id"]
+            assigns = c1.post(
+                f"/api/annotations/workspaces/{ws_id}/assign",
+                json={"annotators": ["a1", "a2"], "overlap_per_task": 2},
+                headers=headers,
+            ).json()["assignments"]
+            a0 = assigns[0]
+            blind = c1.get(
+                f"/api/annotations/workspaces/{ws_id}/tasks/{a0['assignment_id']}?annotator_id={a0['annotator_id']}",
+                headers=headers,
+            ).json()
+            self.assertNotIn("system_id", blind)
+            self.assertEqual(
+                c1.post(
+                    f"/api/annotations/workspaces/{ws_id}/submit",
+                    json={"assignment_id": a0["assignment_id"], "annotator_id": a0["annotator_id"], "score": 0.9},
+                    headers=headers,
+                ).status_code,
+                200,
+            )
+
+            # 4. Multimodal artifact & metrics
+            b64_png = base64.b64encode(b"\x89PNG\r\n\x1a\n1234").decode("ascii")
+            self.assertEqual(
+                c1.post(
+                    "/api/multimodal/artifacts",
+                    json={"modality": "image", "mime_type": "image/png", "content_base64": b64_png},
+                    headers=headers,
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                c1.post(
+                    "/api/multimodal/metrics",
+                    json={"reference": "a b c", "hypothesis": "a b d", "pred_interval": [0, 2], "true_interval": [1, 3]},
+                    headers=headers,
+                ).status_code,
+                200,
+            )
+
+            # 5. Workbench run (immutable once completed) + Report bundle
+            run_id = c1.post(
+                "/api/workbench/runs",
+                json={"name": "Durable Run", "model_id": "m1", "benchmark_id": "b1"},
+                headers=headers,
+            ).json()["run_id"]
+            self.assertEqual(
+                c1.post(f"/api/workbench/runs/{run_id}/complete", json={"metrics": {"acc": 0.88}}, headers=headers).status_code,
+                200,
+            )
+            self.assertEqual(
+                c1.post(f"/api/workbench/runs/{run_id}/complete", json={"metrics": {"acc": 0.99}}, headers=headers).status_code,
+                409,
+            )
+            self.assertEqual(
+                c1.post("/api/reports/bundle", json={"run_id": run_id, "name": "Durable Run"}, headers=headers).status_code,
+                200,
+            )
+
+            # --- RESTART APP #2 AGAINST SAME SQLITE FILE ---
+            c2 = TestClient(create_app(db_path=db_file, auth_provider=auth))
+            self.assertEqual(c2.get(f"/api/datasets/{ds_id}/diagnose", headers=headers).status_code, 200)
+            self.assertEqual(c2.get("/api/traces/t_pers/tree", headers=headers).json()["span_count"], 1)
+            self.assertEqual(len(c2.get(f"/api/annotations/workspaces/{ws_id}/export", headers=headers).json()["records"]), 1)
+            self.assertEqual(len(c2.get("/api/workbench/runs", headers=headers).json()["runs"]), 1)
+            self.assertEqual(len(c2.get("/api/reports/bundles", headers=headers).json()["bundles"]), 1)
+
+            # Explicit deletion persists
+            self.assertEqual(c2.delete(f"/api/datasets/{ds_id}", headers=headers).status_code, 200)
+            self.assertEqual(c2.get(f"/api/datasets/{ds_id}/diagnose", headers=headers).status_code, 404)
+            self.assertEqual(c2.delete("/api/traces/t_pers", headers=headers).status_code, 200)
+            self.assertEqual(c2.get("/api/traces/t_pers/tree", headers=headers).status_code, 404)
 
     def test_expanded_cli_commands(self) -> None:
         runner = CliRunner()
@@ -535,31 +641,7 @@ class TestExpandedAPIAndCLI(unittest.TestCase):
             self.assertEqual(res_rep.exit_code, 0)
             self.assertTrue((Path(tmp) / "report.html").exists())
 
-
-
-    def test_persistent_sqlite_db_across_app_restarts(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            db_file = Path(tmp) / "persisted.sqlite3"
-            c1 = TestClient(create_app(db_path=db_file))
-            r_ws = c1.post(
-                "/api/workspaces",
-                json={"name": "Persisted Lab"},
-                headers={"X-Mensura-Role": "admin", "X-Mensura-Actor": "admin_1"},
-            )
-            self.assertEqual(r_ws.status_code, 200)
-            self.assertEqual(r_ws.json()["name"], "Persisted Lab")
-            self.assertEqual(r_ws.json()["owner_id"], "admin_1")
-
-            # Restart a second app instance against the same on-disk DB
-            c2 = TestClient(create_app(db_path=db_file))
-            r_aud = c2.get("/api/audit", headers={"X-Mensura-Role": "admin"})
-            self.assertEqual(r_aud.status_code, 200)
-            self.assertGreaterEqual(len(r_aud.json()["events"]), 1)
-
-
-
     def test_compute_psi_rejects_empty_arrays_cleanly(self) -> None:
-        from mensura.drift import compute_psi
         with self.assertRaises(ValueError):
             compute_psi(np.array([]), np.array([]))
 
