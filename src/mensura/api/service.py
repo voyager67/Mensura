@@ -1,11 +1,12 @@
-"""Secure FastAPI service and research dashboard backend for MENSURA (M7).
+"""Secure FastAPI service and multi-view research dashboard backend for MENSURA (M7 + Expansion).
 
 Security & sandboxing invariants:
-- No arbitrary server-side filesystem path reads or writes. All datasets are uploaded
+- No arbitrary server-side filesystem path reads or writes. All datasets/traces are uploaded
   in-memory via validated JSON/JSONL payloads or the built-in synthetic fixture loader.
 - Strict payload size cap (`MAX_UPLOAD_BYTES`, default 5 MiB) and record count cap.
 - Automatic secret and absolute local path redaction on all responses and EvalCards.
-- Enforces M3 identifiability gates, M4->M5 validation gates, and ordinal UNAVAILABLE errors.
+- Enforces M3 identifiability gates, M4->M5 validation gates, ordinal UNAVAILABLE errors,
+  and RBAC + audit trail logging via SQLite MetadataStore.
 """
 
 from __future__ import annotations
@@ -22,7 +23,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from mensura import __version__
+from mensura.agents import (
+    AgentStep,
+    AgentTrajectory,
+    EnvironmentVersion,
+    ToolCallRecord,
+    summarize_agent_runs,
+)
 from mensura.allocation import AllocationBounds, EvaluationCostModel, optimize_allocation_for_mde
+from mensura.ci import EvalCIConfig, evaluate_ci_gate
 from mensura.comparison import compare_systems_paired
 from mensura.core.errors import (
     DesignIdentifiabilityError,
@@ -33,15 +42,39 @@ from mensura.core.errors import (
 from mensura.core.logging import redact_text
 from mensura.core.registry import EvidenceStatus
 from mensura.design import diagnose_design
+from mensura.drift import MonitoringWindow, create_monitor
+from mensura.efficiency import (
+    PriceSheet,
+    ResourceObservation,
+    compute_pareto_frontier,
+    summarize_efficiency,
+)
 from mensura.estimators import (
     fit_balanced_mom,
     fit_binary_glmm,
     fit_crossed_reml,
     is_bayesian_backend_available,
 )
+from mensura.integrity import build_benchmark_integrity_card
+from mensura.judges import (
+    PairwiseJudgment,
+    calibrate_judge_against_gold,
+    compute_cohens_kappa,
+    estimate_position_bias,
+)
+from mensura.platform import (
+    DEFAULT_PLUGIN_REGISTRY,
+    Actor,
+    MetadataStore,
+    PermissionErrorMensura,
+    Role,
+    require_permission,
+)
 from mensura.power import summarize_power
 from mensura.reporting import EvalCard, plot_rho_sensitivity, plot_variance_decomposition
 from mensura.schema import OutcomeType, ScoreRecord, validate_records
+from mensura.slices import analyze_slices
+from mensura.traces import SpanRecord, get_trace_tree, import_traces
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MiB hard cap
 MAX_RECORDS = 10_000
@@ -65,17 +98,35 @@ def _render_plot_b64(plot_fn: Any, arg: Any) -> str:
         return base64.b64encode(p.read_bytes()).decode("ascii")
 
 
-def create_app() -> FastAPI:
+def _extract_actor(request: Request) -> Actor:
+    raw_role = request.headers.get("X-Mensura-Role", "researcher").strip().lower()
+    actor_id = request.headers.get("X-Mensura-Actor", "local_user").strip() or "local_user"
+    try:
+        role = Role(raw_role)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid X-Mensura-Role header: {raw_role!r}. Expected one of {[r.value for r in Role]}.",
+        ) from exc
+    return Actor(actor_id=actor_id, role=role)
+
+
+def create_app(*, db_path: str | Path = ":memory:") -> FastAPI:
     """Create a configured, self-contained MENSURA FastAPI application."""
     app = FastAPI(
-        title="MENSURA Evaluation Measurement API",
+        title="MENSURA Evaluation Measurement & Platform API",
         version=__version__,
-        description="Measurement-theoretic evaluation infrastructure API & research dashboard.",
+        description="Measurement-theoretic evaluation infrastructure API & multi-view research dashboard.",
     )
+
+    store = MetadataStore(db_path=db_path)
+    store.migrate_up()
+    store.create_workspace("ws_default", "Default Research Workspace")
 
     # In-memory session stores (no arbitrary filesystem persistence)
     datasets: dict[str, dict[str, Any]] = {}
     experiments: list[dict[str, Any]] = []
+    trace_spans: list[SpanRecord] = []
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard() -> HTMLResponse:
@@ -89,6 +140,7 @@ def create_app() -> FastAPI:
             "status": "ok",
             "version": __version__,
             "max_upload_bytes": MAX_UPLOAD_BYTES,
+            "schema_version": store.current_schema_version(),
             "backends": {
                 "balanced_mom": EvidenceStatus.STABLE.value,
                 "crossed_reml": EvidenceStatus.STABLE.value,
@@ -100,7 +152,24 @@ def create_app() -> FastAPI:
                     else EvidenceStatus.UNAVAILABLE.value
                 ),
             },
+            "platform_modules": [
+                "traces",
+                "drift",
+                "ci",
+                "judges",
+                "integrity",
+                "annotation",
+                "agents",
+                "multimodal",
+                "efficiency",
+                "slices",
+                "workbench",
+            ],
         }
+
+    # -------------------------------------------------------------------------
+    # Core Baseline Endpoints (Preserved 100% Compatible)
+    # -------------------------------------------------------------------------
 
     @app.post("/api/datasets/import")
     async def import_dataset(request: Request) -> JSONResponse:
@@ -175,6 +244,7 @@ def create_app() -> FastAPI:
         u_run = rng.normal(0.0, np.sqrt(0.12), size=(n_s, n_i, n_t, n_r))
         eps = rng.normal(0.0, np.sqrt(0.08), size=(n_s, n_i, n_t, n_r, n_j))
         recs: list[ScoreRecord] = []
+        domains = ("coding", "reasoning", "math", "writing")
         for s in range(n_s):
             for i in range(n_i):
                 for t in range(n_t):
@@ -200,6 +270,7 @@ def create_app() -> FastAPI:
                                     ),
                                     outcome_type=OutcomeType.CONTINUOUS,
                                     source_harness="synthetic_sample",
+                                    metadata={"domain": domains[i % len(domains)]},
                                 )
                             )
         dataset_id = f"ds_{uuid.uuid4().hex[:10]}"
@@ -334,6 +405,207 @@ def create_app() -> FastAPI:
             for e in experiments
         ]
         return JSONResponse({"experiments": summary})
+
+    # -------------------------------------------------------------------------
+    # Platform Expansion Endpoints (RBAC, Audit, B1-B12)
+    # -------------------------------------------------------------------------
+
+    @app.get("/api/audit")
+    def get_audit_log(request: Request, limit: int = 50) -> JSONResponse:
+        actor = _extract_actor(request)
+        try:
+            require_permission(
+                actor, "audit:read", resource_type="audit_log", audit_store=store
+            )
+        except PermissionErrorMensura as exc:
+            raise HTTPException(status_code=403, detail=exc.format_user_message()) from exc
+        return JSONResponse({"events": store.list_audit_events(limit=min(limit, 200))})
+
+    @app.post("/api/workspaces")
+    async def create_workspace_endpoint(request: Request) -> JSONResponse:
+        actor = _extract_actor(request)
+        try:
+            require_permission(
+                actor, "workspace:manage", resource_type="workspace", audit_store=store
+            )
+        except PermissionErrorMensura as exc:
+            raise HTTPException(status_code=403, detail=exc.format_user_message()) from exc
+        body = await request.json()
+        ws_id = str(body.get("workspace_id") or f"ws_{uuid.uuid4().hex[:8]}")
+        name = redact_text(str(body.get("name") or ws_id))
+        store.create_workspace(ws_id, name)
+        return JSONResponse({"workspace_id": ws_id, "name": name})
+
+    @app.get("/api/plugins")
+    def list_plugins() -> JSONResponse:
+        return JSONResponse({"plugins": DEFAULT_PLUGIN_REGISTRY.list_all()})
+
+    @app.post("/api/traces/import")
+    async def import_traces_endpoint(request: Request) -> JSONResponse:
+        actor = _extract_actor(request)
+        try:
+            require_permission(actor, "trace:write", resource_type="traces", audit_store=store)
+        except PermissionErrorMensura as exc:
+            raise HTTPException(status_code=403, detail=exc.format_user_message()) from exc
+        body_bytes = await request.body()
+        if len(body_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Trace payload exceeds upload cap.")
+        payload = json.loads(body_bytes.decode("utf-8"))
+        policy = str(payload.get("payload_policy", "redacted"))
+        raw_spans = payload.get("spans", [])
+        imported = import_traces(raw_spans, payload_policy=policy)
+        trace_spans.extend(imported)
+        return JSONResponse(
+            _redact_payload(
+                {
+                    "n_imported": len(imported),
+                    "trace_ids": sorted({s.trace_id for s in imported}),
+                }
+            )
+        )
+
+    @app.get("/api/traces/{trace_id}/tree")
+    def get_trace_tree_endpoint(trace_id: str) -> JSONResponse:
+        try:
+            tree = get_trace_tree(trace_spans, trace_id)
+        except MensuraError as exc:
+            raise HTTPException(status_code=404, detail=exc.format_user_message()) from exc
+        return JSONResponse(_redact_payload(tree.to_dict()))
+
+    @app.post("/api/drift/evaluate")
+    async def drift_evaluate_endpoint(request: Request) -> JSONResponse:
+        body = await request.json()
+        b = body["baseline"]
+        c = body["current"]
+        base_win = MonitoringWindow(
+            window_id=b["window_id"],
+            start_utc=b["start_utc"],
+            end_utc=b["end_utc"],
+            model_version=b["model_version"],
+            benchmark_version=b["benchmark_version"],
+            metric_name=b["metric_name"],
+            scores=tuple(float(x) for x in b["scores"]),
+            higher_is_better=bool(b.get("higher_is_better", True)),
+        )
+        curr_win = MonitoringWindow(
+            window_id=c["window_id"],
+            start_utc=c["start_utc"],
+            end_utc=c["end_utc"],
+            model_version=c["model_version"],
+            benchmark_version=c["benchmark_version"],
+            metric_name=c["metric_name"],
+            scores=tuple(float(x) for x in c["scores"]),
+            higher_is_better=bool(c.get("higher_is_better", True)),
+        )
+        mon = create_monitor(
+            str(body.get("monitor_id", "api_monitor")),
+            base_win,
+            min_samples=int(body.get("min_samples", 20)),
+        )
+        mon.ingest_window(curr_win)
+        return JSONResponse(_redact_payload(mon.run_drift_checks()))
+
+    @app.post("/api/ci/evaluate")
+    async def ci_evaluate_endpoint(request: Request) -> JSONResponse:
+        body = await request.json()
+        base_recs = validate_records(body["baseline_records"])
+        cand_recs = validate_records(body["candidate_records"])
+        cfg = EvalCIConfig(
+            primary_metric=str(body.get("primary_metric", base_recs[0].metric_name)),
+            non_inferiority_margin=float(body.get("non_inferiority_margin", 0.05)),
+            alpha=float(body.get("alpha", 0.05)),
+            min_paired_items=int(body.get("min_paired_items", 15)),
+        )
+        res = evaluate_ci_gate(base_recs, cand_recs, cfg)
+        return JSONResponse(_redact_payload(res.to_dict()))
+
+    @app.post("/api/judges/audit")
+    async def judges_audit_endpoint(request: Request) -> JSONResponse:
+        body = await request.json()
+        out: dict[str, Any] = {}
+        if "rater_a" in body and "rater_b" in body:
+            out["cohens_kappa"] = compute_cohens_kappa(body["rater_a"], body["rater_b"])
+        if "judgments" in body:
+            judgments = [PairwiseJudgment(**j) for j in body["judgments"]]
+            out["position_bias"] = estimate_position_bias(judgments)
+        if "judge_probs" in body and "gold_labels" in body:
+            out["calibration"] = calibrate_judge_against_gold(
+                body["judge_probs"], body["gold_labels"]
+            )
+        return JSONResponse(_redact_payload(out))
+
+    @app.post("/api/benchmarks/audit")
+    async def benchmarks_audit_endpoint(request: Request) -> JSONResponse:
+        body = await request.json()
+        card = build_benchmark_integrity_card(
+            benchmark_id=str(body["benchmark_id"]),
+            version=str(body.get("version", "1.0")),
+            license_id=str(body.get("license_id", "Apache-2.0")),
+            items=dict(body["items"]),
+        )
+        return JSONResponse(_redact_payload(card.to_dict()))
+
+    @app.post("/api/agents/evaluate")
+    async def agents_evaluate_endpoint(request: Request) -> JSONResponse:
+        body = await request.json()
+        trajs: list[AgentTrajectory] = []
+        for t in body.get("trajectories", []):
+            env = EnvironmentVersion(**t["environment"])
+            steps = tuple(
+                AgentStep(
+                    step_index=s["step_index"],
+                    action_type=s["action_type"],
+                    tool_call=ToolCallRecord(**s["tool_call"]) if s.get("tool_call") else None,
+                    constraint_violated=bool(s.get("constraint_violated", False)),
+                    recovered_from_error=bool(s.get("recovered_from_error", False)),
+                    tokens=int(s.get("tokens", 0)),
+                    cost_usd=float(s.get("cost_usd", 0.0)),
+                    latency_ms=float(s.get("latency_ms", 0.0)),
+                )
+                for s in t["steps"]
+            )
+            trajs.append(
+                AgentTrajectory(
+                    run_id=t["run_id"],
+                    agent_id=t["agent_id"],
+                    task_id=t["task_id"],
+                    environment=env,
+                    steps=steps,
+                    task_completed=bool(t["task_completed"]),
+                    partial_score=float(t.get("partial_score", 0.0)),
+                    timed_out=bool(t.get("timed_out", False)),
+                    loop_detected=bool(t.get("loop_detected", False)),
+                )
+            )
+        return JSONResponse(_redact_payload(summarize_agent_runs(trajs)))
+
+    @app.post("/api/efficiency/summarize")
+    async def efficiency_summarize_endpoint(request: Request) -> JSONResponse:
+        body = await request.json()
+        price_sheet = PriceSheet(**body["price_sheet"]) if body.get("price_sheet") else None
+        obs = [ResourceObservation(**o) for o in body.get("observations", [])]
+        summary = summarize_efficiency(obs, price_sheet=price_sheet)
+        if body.get("pareto_points"):
+            summary["pareto_frontier"] = compute_pareto_frontier(body["pareto_points"])
+        return JSONResponse(_redact_payload(summary))
+
+    @app.post("/api/slices/analyze")
+    async def slices_analyze_endpoint(request: Request) -> JSONResponse:
+        body = await request.json()
+        dataset_id = str(body.get("dataset_id", ""))
+        entry = datasets.get(dataset_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"Unknown dataset_id: {dataset_id}")
+        cols = list(body.get("slice_columns", []))
+        min_cell = int(body.get("min_cell_count", 10))
+        mult = str(body.get("multiplicity", "bh"))
+        out = analyze_slices(
+            entry["records"],
+            slice_columns=cols,
+            min_cell_count=min_cell,
+            multiplicity=mult,
+        )
+        return JSONResponse(_redact_payload(out))
 
     return app
 

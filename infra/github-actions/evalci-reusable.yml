@@ -1,0 +1,47 @@
+name: MENSURA EvalCI Reusable Statistical Gate
+
+on:
+  workflow_call:
+    inputs:
+      baseline-path:
+        required: true
+        type: string
+      candidate-path:
+        required: true
+        type: string
+      primary-metric:
+        required: true
+        type: string
+      margin:
+        required: false
+        type: string
+        default: "0.05"
+
+permissions:
+  contents: read
+
+jobs:
+  evalci-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install MENSURA
+        run: pip install -e .
+      - name: Run EvalCI Statistical Gate
+        run: |
+          mensura ci evaluate \
+            --baseline "${{ inputs.baseline-path }}" \
+            --candidate "${{ inputs.candidate-path }}" \
+            --metric "${{ inputs.primary-metric }}" \
+            --margin "${{ inputs.margin }}" \
+            --out evalci_artifacts
+      - name: Upload EvalCI Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mensura-evalci-artifacts
+          path: evalci_artifacts/
+          retention-days: 14

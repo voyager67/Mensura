@@ -1,0 +1,112 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-06T04:42:43.337116+00:00",
+    "component": {
+      "type": "application",
+      "name": "mensura",
+      "version": "0.2.0rc1",
+      "license": "Apache-2.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "numpy",
+      "version": "2.1.3",
+      "license": "Copyright (c) 2005-2024, NumPy Developers."
+    },
+    {
+      "type": "library",
+      "name": "scipy",
+      "version": "1.15.2",
+      "license": "Copyright (c) 2001-2002 Enthought, Inc. 2003-2024, SciPy Developers."
+    },
+    {
+      "type": "library",
+      "name": "pandas",
+      "version": "2.2.3",
+      "license": "BSD 3-Clause License"
+    },
+    {
+      "type": "library",
+      "name": "pyarrow",
+      "version": "26.0.0",
+      "license": "see-package-metadata"
+    },
+    {
+      "type": "library",
+      "name": "pydantic",
+      "version": "1.10.4",
+      "license": "MIT"
+    },
+    {
+      "type": "library",
+      "name": "fastapi",
+      "version": "0.92.0",
+      "license": "see-package-metadata"
+    },
+    {
+      "type": "library",
+      "name": "starlette",
+      "version": "0.26.1",
+      "license": "see-package-metadata"
+    },
+    {
+      "type": "library",
+      "name": "uvicorn",
+      "version": "0.17.6",
+      "license": "BSD"
+    },
+    {
+      "type": "library",
+      "name": "httpx",
+      "version": "0.23.3",
+      "license": "see-package-metadata"
+    },
+    {
+      "type": "library",
+      "name": "click",
+      "version": "8.5.0",
+      "license": "see-package-metadata"
+    },
+    {
+      "type": "library",
+      "name": "rich",
+      "version": "14.2.0",
+      "license": "MIT"
+    },
+    {
+      "type": "library",
+      "name": "matplotlib",
+      "version": "3.10.1",
+      "license": "License agreement for matplotlib versions 1.3.0 and later"
+    },
+    {
+      "type": "library",
+      "name": "jsonschema",
+      "version": "4.23.0",
+      "license": "MIT"
+    },
+    {
+      "type": "library",
+      "name": "PyYAML",
+      "version": "6.0",
+      "license": "MIT"
+    },
+    {
+      "type": "library",
+      "name": "setuptools",
+      "version": "80.9.0",
+      "license": "see-package-metadata"
+    },
+    {
+      "type": "library",
+      "name": "wheel",
+      "version": "0.45.1",
+      "license": "see-package-metadata"
+    }
+  ]
+}

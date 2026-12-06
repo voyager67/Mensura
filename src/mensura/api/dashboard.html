@@ -3,131 +3,210 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MENSURA Research Dashboard</title>
+  <title>MENSURA — Measurement-Theoretic AI Evaluation Platform</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f7fafc; color: #1a202c; }
-    header { background: #1a365d; color: #fff; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; }
-    main { max-width: 1120px; margin: 1.5rem auto; padding: 0 1.5rem 3rem; display: grid; gap: 1.25rem; }
-    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1.25rem; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
-    h2 { margin-top: 0; font-size: 1.1rem; color: #2d3748; }
-    button { background: #2b6cb0; color: #fff; border: none; border-radius: 6px; padding: 0.55rem 1rem; cursor: pointer; font-weight: 600; }
-    button:hover { background: #2c5282; }
-    .row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
-    select, input { padding: 0.45rem 0.6rem; border: 1px solid #cbd5e0; border-radius: 5px; }
-    pre { background: #1a202c; color: #edf2f7; padding: 0.9rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }
-    .badge { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
-    .STABLE { background: #c6f6d5; color: #22543d; }
-    .EXPERIMENTAL { background: #fefcbf; color: #744210; }
-    .UNAVAILABLE { background: #fed7d7; color: #822727; }
-    .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
-    .plots img { width: 100%; border: 1px solid #e2e8f0; border-radius: 6px; }
+    :root {
+      --bg: #0f172a; --panel: #1e293b; --border: #334155; --text: #f8fafc;
+      --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    header { padding: 14px 24px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 1.15rem; letter-spacing: 0.04em; }
+    .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 999px; background: #0284c7; color: #fff; }
+    nav { display: flex; gap: 6px; padding: 10px 24px; border-bottom: 1px solid var(--border); flex-wrap: wrap; background: #162033; }
+    nav button { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 7px 14px; border-radius: 6px; cursor: pointer; font-weight: 500; }
+    nav button.active { background: var(--panel); color: var(--accent); border-color: var(--border); }
+    main { max-width: 1200px; margin: 20px auto; padding: 0 20px 40px; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    button.primary { background: var(--accent); color: #0f172a; border: none; padding: 9px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    select, input, textarea { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+    pre { background: #0b1120; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.82rem; color: #e2e8f0; }
+    .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-top: 12px; }
+    .plots img { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
+    .muted { color: var(--muted); font-size: 0.9rem; }
   </style>
 </head>
 <body>
   <header>
-    <div><strong>MENSURA</strong> &mdash; Measurement-Theoretic Evaluation Dashboard</div>
-    <div id="version-badge">Loading...</div>
+    <h1>MENSURA &mdash; Evaluation &amp; Measurement Infrastructure</h1>
+    <span class="badge" id="health-badge">Checking API...</span>
   </header>
+  <nav>
+    <button class="active" onclick="openTab('core', this)">Core REML &amp; EvalCard</button>
+    <button onclick="openTab('traces', this)">B1: Traces</button>
+    <button onclick="openTab('drift', this)">B2: DriftWatch</button>
+    <button onclick="openTab('judges', this)">B4/B5: Judges &amp; Integrity</button>
+    <button onclick="openTab('slices', this)">B10: Slices</button>
+    <button onclick="openTab('audit', this)">Governance &amp; Audit</button>
+  </nav>
   <main>
-    <section class="card">
-      <h2>1. Dataset &amp; Provenance</h2>
-      <div class="row">
-        <button id="btn-sample">Load Synthetic Crossed Sample</button>
-        <input type="file" id="file-upload" accept=".json,.jsonl" />
-        <span id="ds-status">No dataset loaded.</span>
-      </div>
-      <div id="diag-box"></div>
-    </section>
-
-    <section class="card">
-      <h2>2. Estimate, Compare &amp; Allocate</h2>
-      <div class="row">
-        <label>Backend:
-          <select id="backend">
+    <section id="tab-core" class="tab active">
+      <div class="card">
+        <h3>1. Load Dataset &amp; Run Measurement Analysis</h3>
+        <div class="row">
+          <button class="primary" onclick="loadSample()">Load Synthetic Crossed Sample</button>
+          <select id="backend-select">
             <option value="reml">Crossed REML (STABLE)</option>
             <option value="mom">Balanced MoM (STABLE)</option>
-            <option value="glmm">Binary GLMM Laplace (EXPERIMENTAL)</option>
           </select>
-        </label>
-        <label>Target MDE (optional): <input id="target-mde" type="number" step="0.05" value="0.60" /></label>
-        <button id="btn-analyze">Run Analysis &amp; Generate EvalCard</button>
+          <input id="target-mde" type="number" step="0.05" value="0.25" placeholder="Target MDE" />
+          <button class="primary" onclick="runAnalysis()">Run REML + Comparison + D-Study</button>
+        </div>
+        <p class="muted" id="dataset-status">No dataset loaded yet.</p>
       </div>
-      <div id="analysis-error" style="color:#c53030;margin-top:0.5rem;"></div>
+      <div class="card">
+        <h3>EvalCard &amp; Variance Decomposition</h3>
+        <div class="plots" id="plots"></div>
+        <pre id="analysis-output">Run an analysis to view the structured EvalCard.</pre>
+      </div>
     </section>
 
-    <section class="card">
-      <h2>3. EvalCard &amp; Plots</h2>
-      <div class="plots" id="plots"></div>
-      <pre id="evalcard-md">Run an analysis to view the EvalCard Markdown and JSON.</pre>
+    <section id="tab-traces" class="tab">
+      <div class="card">
+        <h3>B1: Trace Intelligence (OpenTelemetry GenAI / MLflow)</h3>
+        <p class="muted">Import spans via <code>POST /api/traces/import</code> and inspect critical path &amp; error waterfall.</p>
+        <div class="row">
+          <button class="primary" onclick="runSampleTrace()">Import &amp; Inspect Sample Agent Trace</button>
+        </div>
+        <pre id="trace-output">Click to import a sample multi-span trace.</pre>
+      </div>
     </section>
 
-    <section class="card">
-      <h2>4. Experiment History</h2>
-      <pre id="history-box">[]</pre>
+    <section id="tab-drift" class="tab">
+      <div class="card">
+        <h3>B2: DriftWatch Monitoring</h3>
+        <button class="primary" onclick="runSampleDrift()">Run Sample Drift Check (KS + Wasserstein + PSI + Welch)</button>
+        <pre id="drift-output">Click to evaluate a sample baseline vs shifted window.</pre>
+      </div>
+    </section>
+
+    <section id="tab-judges" class="tab">
+      <div class="card">
+        <h3>B4 JudgeLab &amp; B5 BenchmarkGuard</h3>
+        <div class="row">
+          <button class="primary" onclick="runSampleIntegrity()">Build Sample Benchmark Integrity Card</button>
+        </div>
+        <pre id="integrity-output">Fingerprints only — zero raw benchmark text is persisted.</pre>
+      </div>
+    </section>
+
+    <section id="tab-slices" class="tab">
+      <div class="card">
+        <h3>B10: Stratified Slice Analysis (Descriptive Only, Small-Cell Suppressed)</h3>
+        <button class="primary" onclick="runSlices()">Analyze Loaded Sample by `domain`</button>
+        <pre id="slices-output">Load the synthetic sample dataset first, then analyze slices.</pre>
+      </div>
+    </section>
+
+    <section id="tab-audit" class="tab">
+      <div class="card">
+        <h3>Platform Governance, Plugins &amp; RBAC Audit Log</h3>
+        <div class="row">
+          <button class="primary" onclick="loadAudit()">Refresh Audit Log</button>
+        </div>
+        <pre id="audit-output">Click to inspect recent RBAC audit events.</pre>
+      </div>
     </section>
   </main>
+
   <script>
     let currentDatasetId = null;
-    async function loadHealth() {
+    function openTab(id, btn) {
+      document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + id).classList.add('active');
+      btn.classList.add('active');
+    }
+    async function checkHealth() {
       const r = await fetch('/api/health');
       const d = await r.json();
-      document.getElementById('version-badge').textContent = 'v' + d.version;
+      document.getElementById('health-badge').textContent = `v${d.version} · SQLite schema v${d.schema_version}`;
     }
-    async function refreshHistory() {
-      const r = await fetch('/api/experiments');
-      const d = await r.json();
-      document.getElementById('history-box').textContent = JSON.stringify(d.experiments, null, 2);
-    }
-    document.getElementById('btn-sample').onclick = async () => {
+    async function loadSample() {
       const r = await fetch('/api/datasets/sample', { method: 'POST' });
       const d = await r.json();
       currentDatasetId = d.dataset_id;
-      document.getElementById('ds-status').textContent = `${d.name} (${d.n_records} records)`;
-      document.getElementById('diag-box').innerHTML = '<pre>' + JSON.stringify(d.design_diagnostics, null, 2) + '</pre>';
-    };
-    document.getElementById('file-upload').onchange = async (ev) => {
-      const f = ev.target.files[0];
-      if (!f) return;
-      const text = await f.text();
-      const records = text.trim().startsWith('[') ? JSON.parse(text) : text.trim().split('\n').map(l => JSON.parse(l));
-      const r = await fetch('/api/datasets/import', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: f.name, records })
+      document.getElementById('dataset-status').textContent = `Loaded ${d.name} (${d.n_records} records, id=${d.dataset_id})`;
+    }
+    async function runAnalysis() {
+      if (!currentDatasetId) await loadSample();
+      const backend = document.getElementById('backend-select').value;
+      const target_mde = parseFloat(document.getElementById('target-mde').value);
+      const r = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataset_id: currentDatasetId, backend, target_mde })
       });
       const d = await r.json();
-      if (!r.ok) { document.getElementById('ds-status').textContent = d.detail; return; }
-      currentDatasetId = d.dataset_id;
-      document.getElementById('ds-status').textContent = `${d.name} (${d.n_records} records)`;
-      document.getElementById('diag-box').innerHTML = '<pre>' + JSON.stringify(d.design_diagnostics, null, 2) + '</pre>';
-    };
-    document.getElementById('btn-analyze').onclick = async () => {
-      document.getElementById('analysis-error').textContent = '';
-      if (!currentDatasetId) { document.getElementById('analysis-error').textContent = 'Load a dataset first.'; return; }
-      const backend = document.getElementById('backend').value;
-      const targetMdeVal = parseFloat(document.getElementById('target-mde').value);
-      const r = await fetch('/api/analyze', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+      document.getElementById('analysis-output').textContent = JSON.stringify(d.evalcard, null, 2);
+      const plots = document.getElementById('plots');
+      plots.innerHTML = '';
+      if (d.plots_png_base64 && d.plots_png_base64.variance_decomposition) {
+        plots.innerHTML += `<img src="data:image/png;base64,${d.plots_png_base64.variance_decomposition}" alt="Variance Decomposition" />`;
+      }
+      if (d.plots_png_base64 && d.plots_png_base64.rho_sensitivity) {
+        plots.innerHTML += `<img src="data:image/png;base64,${d.plots_png_base64.rho_sensitivity}" alt="Rho Sensitivity" />`;
+      }
+    }
+    async function runSampleTrace() {
+      await fetch('/api/traces/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          dataset_id: currentDatasetId, backend,
-          components: ['i', 't', 'j', 'si', 'st', 'sj', 'run', 'e'],
-          target_mde: isNaN(targetMdeVal) ? null : targetMdeVal,
-          allow_experimental: backend === 'glmm'
+          payload_policy: 'redacted',
+          spans: [
+            { trace_id: 'tr_demo', span_id: 'sp_root', name: 'agent_run', operation: 'invoke_agent', start_time_ms: 0, end_time_ms: 320, model: 'demo-llm', input_tokens: 120, output_tokens: 45, cost_usd: 0.002 },
+            { trace_id: 'tr_demo', span_id: 'sp_tool', parent_span_id: 'sp_root', name: 'search_tool', operation: 'execute_tool', tool_name: 'web_search', start_time_ms: 40, end_time_ms: 240, status: 'ok' }
+          ]
         })
       });
-      const d = await r.json();
-      if (!r.ok) { document.getElementById('analysis-error').textContent = d.detail; return; }
-      document.getElementById('evalcard-md').textContent = d.evalcard_markdown;
-      const plotsDiv = document.getElementById('plots');
-      plotsDiv.innerHTML = '';
-      if (d.plots_png_base64.variance_decomposition) {
-        plotsDiv.innerHTML += `<img src="data:image/png;base64,${d.plots_png_base64.variance_decomposition}" alt="Variance Decomposition"/>`;
-      }
-      if (d.plots_png_base64.rho_sensitivity) {
-        plotsDiv.innerHTML += `<img src="data:image/png;base64,${d.plots_png_base64.rho_sensitivity}" alt="Rho Sensitivity"/>`;
-      }
-      await refreshHistory();
-    };
-    loadHealth();
+      const r = await fetch('/api/traces/tr_demo/tree');
+      document.getElementById('trace-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function runSampleDrift() {
+      const base = Array.from({length: 30}, (_, i) => 0.80 + (i % 5) * 0.01);
+      const curr = Array.from({length: 30}, (_, i) => 0.62 + (i % 5) * 0.01);
+      const r = await fetch('/api/drift/evaluate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          monitor_id: 'demo_mon',
+          baseline: { window_id: 'w0', start_utc: '2026-11-01', end_utc: '2026-11-07', model_version: 'v1', benchmark_version: 'b1', metric_name: 'accuracy', scores: base },
+          current:  { window_id: 'w1', start_utc: '2026-11-08', end_utc: '2026-11-14', model_version: 'v1', benchmark_version: 'b1', metric_name: 'accuracy', scores: curr }
+        })
+      });
+      document.getElementById('drift-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function runSampleIntegrity() {
+      const r = await fetch('/api/benchmarks/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          benchmark_id: 'demo_bench',
+          version: '1.0',
+          items: { q1: 'What is the capital of France?', q2: 'what is the capital of france', q3: 'Compute 12 * 14.' }
+        })
+      });
+      document.getElementById('integrity-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function runSlices() {
+      if (!currentDatasetId) await loadSample();
+      const r = await fetch('/api/slices/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataset_id: currentDatasetId, slice_columns: ['domain'], min_cell_count: 10 })
+      });
+      document.getElementById('slices-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    async function loadAudit() {
+      const r = await fetch('/api/audit');
+      document.getElementById('audit-output').textContent = JSON.stringify(await r.json(), null, 2);
+    }
+    checkHealth();
   </script>
 </body>
 </html>

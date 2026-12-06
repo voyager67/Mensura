@@ -1,0 +1,241 @@
+"""SQLite metadata store with explicit reversible schema migrations (Local Developer Mode).
+
+Designed behind a clean repository abstraction so deployments can upgrade to
+PostgreSQL without changing domain logic. Never stores raw secrets.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from mensura.core.logging import redact_text
+
+MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
+    (
+        1,
+        "v1_workspaces_projects_audit",
+        """
+        CREATE TABLE IF NOT EXISTS workspaces (
+            workspace_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            owner_id TEXT NOT NULL,
+            settings_json TEXT NOT NULL,
+            created_utc TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS projects (
+            project_id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            created_utc TEXT NOT NULL,
+            FOREIGN KEY(workspace_id) REFERENCES workspaces(workspace_id)
+        );
+        CREATE TABLE IF NOT EXISTS audit_events (
+            event_id TEXT PRIMARY KEY,
+            actor_id TEXT NOT NULL,
+            actor_role TEXT NOT NULL,
+            action TEXT NOT NULL,
+            resource_type TEXT NOT NULL,
+            resource_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            details_json TEXT NOT NULL,
+            timestamp_utc TEXT NOT NULL
+        );
+        """,
+        """
+        DROP TABLE IF EXISTS audit_events;
+        DROP TABLE IF EXISTS projects;
+        DROP TABLE IF EXISTS workspaces;
+        """,
+    ),
+    (
+        2,
+        "v2_jobs_and_registries",
+        """
+        CREATE TABLE IF NOT EXISTS jobs (
+            job_id TEXT PRIMARY KEY,
+            idempotency_key TEXT UNIQUE,
+            job_type TEXT NOT NULL,
+            status TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            max_retries INTEGER NOT NULL DEFAULT 1,
+            payload_json TEXT NOT NULL,
+            result_json TEXT,
+            error_message TEXT,
+            created_utc TEXT NOT NULL,
+            updated_utc TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS entity_store (
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            version TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            created_utc TEXT NOT NULL,
+            PRIMARY KEY (entity_type, entity_id, version)
+        );
+        """,
+        """
+        DROP TABLE IF EXISTS entity_store;
+        DROP TABLE IF EXISTS jobs;
+        """,
+    ),
+)
+
+
+class MetadataStore:
+    """SQLite-backed metadata store with explicit versioned migrations."""
+
+    def __init__(self, db_path: str | Path = ":memory:") -> None:
+        self.db_path = str(db_path)
+        if self.db_path != ":memory:":
+            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys = ON;")
+        self._ensure_migration_table()
+        self.migrate_up()
+
+    def _ensure_migration_table(self) -> None:
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_utc TEXT NOT NULL
+            );
+            """
+        )
+        self._conn.commit()
+
+    def current_schema_version(self) -> int:
+        row = self._conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
+        return int(row["v"]) if row and row["v"] is not None else 0
+
+    def migrate_up(self, target_version: int | None = None) -> list[int]:
+        cur = self.current_schema_version()
+        applied: list[int] = []
+        for ver, name, up_sql, _ in MIGRATIONS:
+            if ver <= cur:
+                continue
+            if target_version is not None and ver > target_version:
+                break
+            self._conn.executescript(up_sql)
+            self._conn.execute(
+                "INSERT INTO schema_migrations (version, name, applied_utc) VALUES (?, ?, ?)",
+                (ver, name, datetime.now(timezone.utc).isoformat()),
+            )
+            self._conn.commit()
+            applied.append(ver)
+        return applied
+
+    def migrate_down(self, target_version: int) -> list[int]:
+        cur = self.current_schema_version()
+        reverted: list[int] = []
+        for ver, _name, _up_sql, down_sql in reversed(MIGRATIONS):
+            if ver > cur or ver <= target_version:
+                continue
+            self._conn.executescript(down_sql)
+            self._conn.execute("DELETE FROM schema_migrations WHERE version = ?", (ver,))
+            self._conn.commit()
+            reverted.append(ver)
+        return reverted
+
+    def create_workspace(self, name: str, owner_id: str, settings: dict[str, Any] | None = None) -> dict[str, Any]:
+        ws_id = f"ws_{uuid.uuid4().hex[:10]}"
+        now = datetime.now(timezone.utc).isoformat()
+        self._conn.execute(
+            "INSERT INTO workspaces (workspace_id, name, owner_id, settings_json, created_utc) VALUES (?, ?, ?, ?, ?)",
+            (ws_id, redact_text(name), redact_text(owner_id), json.dumps(settings or {}), now),
+        )
+        self._conn.commit()
+        return {"workspace_id": ws_id, "name": redact_text(name), "owner_id": owner_id, "created_utc": now}
+
+    def create_project(self, workspace_id: str, name: str, description: str = "") -> dict[str, Any]:
+        proj_id = f"proj_{uuid.uuid4().hex[:10]}"
+        now = datetime.now(timezone.utc).isoformat()
+        self._conn.execute(
+            "INSERT INTO projects (project_id, workspace_id, name, description, created_utc) VALUES (?, ?, ?, ?, ?)",
+            (proj_id, workspace_id, redact_text(name), redact_text(description), now),
+        )
+        self._conn.commit()
+        return {"project_id": proj_id, "workspace_id": workspace_id, "name": redact_text(name), "created_utc": now}
+
+    def list_projects(self, workspace_id: str | None = None) -> list[dict[str, Any]]:
+        if workspace_id:
+            rows = self._conn.execute(
+                "SELECT * FROM projects WHERE workspace_id = ? ORDER BY created_utc DESC", (workspace_id,)
+            ).fetchall()
+        else:
+            rows = self._conn.execute("SELECT * FROM projects ORDER BY created_utc DESC").fetchall()
+        return [dict(r) for r in rows]
+
+    def record_audit_event(
+        self,
+        *,
+        actor_id: str,
+        actor_role: str,
+        action: str,
+        resource_type: str,
+        resource_id: str,
+        status: str = "allowed",
+        details: dict[str, Any] | None = None,
+    ) -> str:
+        ev_id = f"aud_{uuid.uuid4().hex[:12]}"
+        now = datetime.now(timezone.utc).isoformat()
+        self._conn.execute(
+            """
+            INSERT INTO audit_events
+            (event_id, actor_id, actor_role, action, resource_type, resource_id, status, details_json, timestamp_utc)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                ev_id,
+                redact_text(actor_id),
+                actor_role,
+                action,
+                resource_type,
+                redact_text(resource_id),
+                status,
+                redact_text(json.dumps(details or {}, sort_keys=True)),
+                now,
+            ),
+        )
+        self._conn.commit()
+        return ev_id
+
+    def list_audit_events(self, limit: int = 100) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM audit_events ORDER BY timestamp_utc DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def put_entity(self, entity_type: str, entity_id: str, version: str, payload: dict[str, Any], content_hash: str) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO entity_store (entity_type, entity_id, version, payload_json, content_hash, created_utc)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (entity_type, entity_id, version, json.dumps(payload, sort_keys=True), content_hash, now),
+        )
+        self._conn.commit()
+
+    def list_entities(self, entity_type: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM entity_store WHERE entity_type = ? ORDER BY created_utc DESC", (entity_type,)
+        ).fetchall()
+        out = []
+        for r in rows:
+            item = dict(r)
+            item["payload"] = json.loads(item.pop("payload_json"))
+            out.append(item)
+        return out
+
+    def close(self) -> None:
+        self._conn.close()

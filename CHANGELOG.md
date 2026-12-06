@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.0rc1] - 2026-12-06
+### Platform Expansion (Integrated on top of v0.1.0rc1 — Zero Regressions)
+- **Shared Platform Foundation (`mensura.platform`)**: SQLite `MetadataStore` with WAL/FK and reversible versioned migrations (`migrate_up`/`migrate_down`), RBAC (`Role`, `Actor`, `require_permission` with audit trail), idempotent `JobManager`, and `PluginRegistry`.
+- **B1 Trace Intelligence (`mensura.traces`)**: OpenTelemetry GenAI & MLflow span ingestion with payload redaction policies (`metadata_only|redacted|full`), trace tree & critical-path/error-waterfall reconstruction, and reversible `trace_to_dataset()` conversion to `ScoreRecord v1`.
+- **B2 DriftWatch (`mensura.drift`)**: Longitudinal window monitoring with KS/Wasserstein/PSI/Welch + Benjamini-Hochberg multiplicity, low-power & incompatible-version gates, alert deduplication, and incident acknowledgement.
+- **B3 EvalCI (`mensura.ci`, `infra/github-actions/evalci-reusable.yml`)**: Power-aware paired CI regression gate with deterministic exit codes (`0=PASS`, `10=FAIL_REGRESSION`, `11=INCONCLUSIVE`, `12=INVALID_CONFIG`, `13=INFRA_ERROR`), EvalCI JSON + PR comment artifacts, and reusable GitHub Actions workflow.
+- **B4 JudgeLab (`mensura.judges`)**: Randomized pairwise assignment, Cohen's kappa, nominal Krippendorff's alpha, position-bias audit, and strict held-out calibration.
+- **B5 BenchmarkGuard (`mensura.integrity`)**: Exact/near duplicate detection, split leakage audit (exact/near/group/time), evidence-tiered contamination checks, and zero-raw-text `BenchmarkIntegrityCard`.
+- **B6 HumanReview (`mensura.annotation`)**: Balanced blind annotation workspace (`get_blind_task_view` strips model/gold/peers), idempotent submission, disagreement queue, adjudication, and pseudonymous `ScoreRecord` export.
+- **B7 AgentEval (`mensura.agents`)**: Multi-step trajectory evaluation, failure taxonomy, zero-success-safe cost/success, environment-mismatch downgrade, and isolated subprocess sandbox fixture runner.
+- **B8 Multimodal (`mensura.multimodal`)**: MIME/size-capped artifact registry with SHA-256 lineage, deterministic corruption transforms, WER, temporal IoU, and missing-modality `FeatureUnavailableError` gates.
+- **B9 Efficiency (`mensura.efficiency`)**: Latency quantiles, measured vs. estimated cost, `UNAVAILABLE` energy labeling without hardware counters, and exact quality-cost-latency Pareto frontier.
+- **B10 Fairness & Slices (`mensura.slices`)**: Authorized-metadata stratified slice analysis with small-cell suppression (`min_cell_count`) and BH/Bonferroni multiplicity control (descriptive-only disclaimer).
+- **B11 & B12 Research Workbench & Reports (`mensura.workbench`)**: Model/benchmark registries, immutable completed `ExperimentRun` with audited amendments, standalone JSON + HTML reproduction bundles, and SHA-256 tamper verification.
+- **Extended CLI, FastAPI Service, Multi-View Dashboard & Ops**: All 12 CLI command groups, RBAC-gated REST routes, tabbed browser dashboard, non-root `Dockerfile`, `compose.yaml`, CycloneDX SBOM (`docs/expansion/sbom.json`), ADRs, and upgrade guide.
+- **Verification**: `62/62` tests passing across `14` test modules (all `47` baseline tests + `15` expansion/Golden E2E/RBAC/API/CLI tests).
+
 ## [0.1.0-rc] - 2026-12-05
 ### Implemented (Executed & Verified on CPU)
 - **M1 Foundation**: Canonical Schema v1 (`y[s,i,t,r,j]`), strict Pydantic validation, Draft-7 JSON Schema export, PyArrow Parquet & streaming JSONL IO, SHA-256 dataset manifests, structured JSON logging with secret/path redaction, deterministic local RNG config.

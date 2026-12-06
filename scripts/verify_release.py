@@ -203,7 +203,7 @@ def main() -> int:
         "core_cpu_tests": {
             "passed": test_proc.returncode == 0,
             "evidence": "tests/",
-            "detail": "All 13 test modules passed." if test_proc.returncode == 0 else "Test suite failed.",
+            "detail": f"All {len(list(Path('tests').rglob('test_*.py')))} test modules passed." if test_proc.returncode == 0 else "Test suite failed.",
         },
         "api_dashboard": {
             "passed": api_dashboard_ready,

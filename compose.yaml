@@ -1,0 +1,18 @@
+services:
+  mensura-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - MENSURA_DB_PATH=/data/mensura.sqlite3
+    volumes:
+      - mensura-data:/data
+    restart: unless-stopped
+    read_only: false
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  mensura-data:
