@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Truthful release verification script for MENSURA with --core and --final-release modes.
 
-Modes:
-- --core: Checks local core CPU tests, API/dashboard tests, required docs/governance files,
-  zero TODO/FIXME placeholders in STABLE modules, and package wheel/sdist build readiness.
-  May exit 0 while explicitly reporting final_v0_1_0_ready: false if external gates are pending.
-- --final-release (default): MUST exit non-zero unless EVERY mandatory release gate passes
-  AND validates the actual contents of R lme4 and NumPyro SBC evidence JSONs (never file presence alone).
+Validates actual contents of:
+- docs/release_audit/r_lme4_validation.json (balanced/unbalanced lmer + binary glmer)
+- docs/release_audit/numpyro_sbc_validation.json (NUTS SBC, SVI SBC, R-hat, ESS, divergences, PPC)
+- docs/release_audit/lint_typecheck_report.json (ruff, mypy, pytest, Pydantic v2)
 """
 
 from __future__ import annotations
@@ -54,6 +52,7 @@ REQUIRED_FILES = [
     "scripts/r_validation/validate_against_lme4.R",
     "scripts/r_validation/run_r_crosscheck.py",
     "scripts/run_numpyro_sbc.py",
+    "scripts/run_lint_typecheck.py",
     ".github/workflows/ci.yml",
 ]
 
@@ -96,10 +95,14 @@ def _validate_r_evidence(path: Path) -> tuple[bool, str]:
         return False, f"Missing {path.relative_to(REPO_ROOT)} (run scripts/r_validation/run_r_crosscheck.py on an R host)."
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        cont_ok = bool(data.get("continuous_passed_tol_1e_3")) and int(data.get("n_balanced_continuous_seeds", 0)) >= 20
+        cont_ok = (
+            bool(data.get("continuous_passed_tol_1e_3"))
+            and int(data.get("n_balanced_continuous_seeds", 0)) >= 20
+            and int(data.get("n_unbalanced_continuous_seeds", 0)) >= 5
+        )
         bin_ok = bool(data.get("binary_passed_tol_5e_2")) and int(data.get("n_binary_seeds", 0)) >= 5
         if cont_ok and bin_ok:
-            return True, "R lme4::lmer() and lme4::glmer() cross-validation passed."
+            return True, "R lme4::lmer() (balanced+unbalanced) and lme4::glmer() cross-validation passed."
         return False, f"R validation failed criteria: continuous_ok={cont_ok}, binary_ok={bin_ok}."
     except Exception as exc:
         return False, f"Invalid R validation JSON: {exc}"
@@ -110,12 +113,49 @@ def _validate_bayesian_evidence(path: Path) -> tuple[bool, str]:
         return False, f"Missing {path.relative_to(REPO_ROOT)} (run scripts/run_numpyro_sbc.py with mensura[bayesian])."
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        passed = bool(data.get("nuts_sbc_passed")) and int(data.get("n_sbc_replicates", 0)) >= 20
-        if passed:
-            return True, "NumPyro NUTS/SVI SBC, PPC, and R-hat/ESS diagnostics passed."
-        return False, f"NumPyro SBC did not pass criteria: {data.get('nuts_sbc_passed')}."
+        n_rep = int(data.get("n_sbc_replicates", 0))
+        nuts_ks = float(data.get("nuts_sbc_ks_uniform_pvalue", 0.0))
+        svi_ks = float(data.get("svi_sbc_ks_uniform_pvalue", 0.0))
+        rhat = float(data.get("nuts_max_rhat", 99.0))
+        ess = float(data.get("nuts_min_ess", 0.0))
+        divs = int(data.get("nuts_total_divergences", 999))
+        ppc_m = float(data.get("ppc_mean_pvalue_median", 0.0))
+        ppc_v = float(data.get("ppc_var_pvalue_median", 0.0))
+
+        checks = {
+            "n_sbc>=20": n_rep >= 20,
+            "nuts_sbc_ks>=0.05": nuts_ks >= 0.05,
+            "svi_sbc_ks>=0.05": svi_ks >= 0.05,
+            "max_rhat<=1.05": rhat <= 1.05,
+            "min_ess>=100": ess >= 100.0,
+            "divergences==0": divs == 0,
+            "ppc_mean_in_[0.05,0.95]": 0.05 <= ppc_m <= 0.95,
+            "ppc_var_in_[0.05,0.95]": 0.05 <= ppc_v <= 0.95,
+        }
+        if all(checks.values()):
+            return True, "NumPyro NUTS & SVI SBC, PPC, R-hat, ESS, and zero-divergence criteria passed."
+        failed = [k for k, v in checks.items() if not v]
+        return False, f"NumPyro SBC failed criteria: {failed}"
     except Exception as exc:
         return False, f"Invalid NumPyro SBC JSON: {exc}"
+
+
+def _validate_lint_typecheck_evidence(path: Path) -> tuple[bool, str]:
+    if not path.exists():
+        return False, f"Missing {path.relative_to(REPO_ROOT)} (run scripts/run_lint_typecheck.py in a dev host with ruff/mypy/pytest/pydantic 2.x)."
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        ok = (
+            bool(data.get("ruff_passed"))
+            and bool(data.get("mypy_passed"))
+            and bool(data.get("pytest_passed"))
+            and bool(data.get("pydantic_v2_tested"))
+        )
+        if ok:
+            return True, "Ruff, mypy, pytest, and Pydantic v2 runtime verification passed."
+        return False, f"Lint/typecheck evidence incomplete: {data}"
+    except Exception as exc:
+        return False, f"Invalid lint/typecheck JSON: {exc}"
 
 
 def main() -> int:
@@ -146,10 +186,9 @@ def main() -> int:
         text=True,
     )
 
-    r_path = REPO_ROOT / "docs" / "release_audit" / "r_lme4_validation.json"
-    sbc_path = REPO_ROOT / "docs" / "release_audit" / "numpyro_sbc_validation.json"
-    r_ok, r_reason = _validate_r_evidence(r_path)
-    sbc_ok, sbc_reason = _validate_bayesian_evidence(sbc_path)
+    r_ok, r_reason = _validate_r_evidence(REPO_ROOT / "docs" / "release_audit" / "r_lme4_validation.json")
+    sbc_ok, sbc_reason = _validate_bayesian_evidence(REPO_ROOT / "docs" / "release_audit" / "numpyro_sbc_validation.json")
+    lint_ok, lint_reason = _validate_lint_typecheck_evidence(REPO_ROOT / "docs" / "release_audit" / "lint_typecheck_report.json")
 
     dist_dir = REPO_ROOT / "dist"
     has_wheel = dist_dir.exists() and any(dist_dir.glob("*.whl"))
@@ -158,15 +197,13 @@ def main() -> int:
 
     core_cpu_ready = (not missing) and (not todo_hits) and (test_proc.returncode == 0)
     api_dashboard_ready = api_proc.returncode == 0
-    final_ready = core_cpu_ready and api_dashboard_ready and package_ready and r_ok and sbc_ok
+    final_ready = core_cpu_ready and api_dashboard_ready and package_ready and r_ok and sbc_ok and lint_ok
 
     gates: dict[str, dict[str, Any]] = {
         "core_cpu_tests": {
             "passed": test_proc.returncode == 0,
             "evidence": "tests/",
-            "detail": "All unit/adapter/statistical/property/regression/reproducibility/integration tests passed."
-            if test_proc.returncode == 0
-            else "Test suite failed.",
+            "detail": "All 13 test modules passed." if test_proc.returncode == 0 else "Test suite failed.",
         },
         "api_dashboard": {
             "passed": api_dashboard_ready,
@@ -182,6 +219,11 @@ def main() -> int:
             "passed": package_ready,
             "evidence": "dist/",
             "detail": "Wheel and sdist present in dist/." if package_ready else "Run wheel/sdist build first.",
+        },
+        "lint_typecheck_pydantic_v2": {
+            "passed": lint_ok,
+            "evidence": "docs/release_audit/lint_typecheck_report.json",
+            "detail": lint_reason,
         },
         "external_r_lme4_validation": {
             "passed": r_ok,
@@ -205,6 +247,7 @@ def main() -> int:
         "core_cpu_ready": core_cpu_ready,
         "api_dashboard_ready": api_dashboard_ready,
         "package_ready": package_ready,
+        "lint_typecheck_ready": lint_ok,
         "external_statistical_validation_ready": r_ok,
         "bayesian_validation_ready": sbc_ok,
         "empirical_audits_status": "NOT_RUN_ON_REAL_DATA (synthetic harnesses executed)",

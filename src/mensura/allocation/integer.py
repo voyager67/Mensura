@@ -1,13 +1,20 @@
-"""Exact bounded integer allocation search + continuous relaxation lower bound (M6).
+"""Exact bounded integer allocation search + mathematically certified convex-GP lower bound (M6).
 
 Follows classical G-theory continuous & integer design optimization (Woodward & Joe 1973;
 Sanders, Theunissen & Baas 1989, 1991; Sanders 1992; Marcoulides 1993, 1995).
-Reports:
-- continuous relaxation lower bound (`continuous_relaxation_lower_bound`),
-- exact bounded integer optimum (`best_design`),
-- exact integer optimality gap (`optimality_gap == 0.0` over the bounded box),
-- binding box constraints (`binding_constraints`), and
-- structural variance-floor infeasibility diagnostics.
+
+Global lower-bound certification:
+Under log-variables u = (log n_i, log n_t, log n_r, log n_j) in [l, h], both
+log(variable_cost(u)) and log(Var(Delta_hat)(u)) are log-sum-exp of affine functions,
+hence globally CONVEX (a Geometric Program in convex form).
+For any primal point u* in [l, h] and any dual multiplier lam >= 0, convexity of
+L(u, lam) = f0(u) + lam * f1(u) guarantees the exact analytical weak-duality global lower bound:
+
+    f0* >= f0(u*) + lam * f1(u*) + sum_d min(g_d * (l_d - u*_d), g_d * (h_d - u*_d))
+
+where g = grad_u f0(u*) + lam * grad_u f1(u*). This proves a valid global lower bound
+on the continuous relaxation (and every integer point in the box) independent of SLSQP
+stopping tolerances.
 """
 
 from __future__ import annotations
@@ -15,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import optimize
+from scipy import optimize, special
 
 from mensura.allocation.cost import EvaluationCostModel
 from mensura.allocation.dstudy import (
@@ -26,6 +33,19 @@ from mensura.allocation.dstudy import (
 from mensura.comparison.paired import compute_paired_contrast_variance
 from mensura.estimators.base import EstimationResult
 from mensura.power.power import mde_exact
+
+# Exponents of (n_i, n_t, n_r, n_j) in 1 / q_f for each paired component
+_VAR_EXPONENTS: dict[str, tuple[float, float, float, float]] = {
+    "si": (-1.0, 0.0, 0.0, 0.0),
+    "st": (0.0, -1.0, 0.0, 0.0),
+    "sj": (0.0, 0.0, 0.0, -1.0),
+    "sit": (-1.0, -1.0, 0.0, 0.0),
+    "sij": (-1.0, 0.0, 0.0, -1.0),
+    "stj": (0.0, -1.0, 0.0, -1.0),
+    "sitj": (-1.0, -1.0, 0.0, -1.0),
+    "run": (-1.0, -1.0, -1.0, 0.0),
+    "e": (-1.0, -1.0, -1.0, -1.0),
+}
 
 
 @dataclass(frozen=True)
@@ -45,17 +65,18 @@ class AllocationBounds:
 
 @dataclass(frozen=True)
 class AllocationResult:
-    """Optimal bounded integer allocation with continuous lower bound and optimality certificate."""
+    """Optimal bounded integer allocation with certified convex-GP dual lower bound."""
 
     feasible: bool
     objective: str  # "min_cost_for_mde" or "min_mde_for_budget"
     best_design: DStudyPoint | None
-    optimality_gap: float | None  # 0.0 for exact exhaustive/pruned search over box
+    optimality_gap: float | None  # 0.0 for exact exhaustive/pruned search over integer box
     n_candidates_evaluated: int
     n_feasible: int
     structural_floor_var: float
     structural_floor_mde: float
     continuous_relaxation_lower_bound: float | None = None
+    lower_bound_certified_by_duality: bool = False
     binding_constraints: tuple[str, ...] = ()
     infeasibility_reason: str | None = None
 
@@ -70,6 +91,7 @@ class AllocationResult:
             "structural_floor_var": self.structural_floor_var,
             "structural_floor_mde": self.structural_floor_mde,
             "continuous_relaxation_lower_bound": self.continuous_relaxation_lower_bound,
+            "lower_bound_certified_by_duality": self.lower_bound_certified_by_duality,
             "binding_constraints": list(self.binding_constraints),
             "infeasibility_reason": self.infeasibility_reason,
         }
@@ -96,52 +118,117 @@ def _detect_binding_constraints(pt: DStudyPoint, bounds: AllocationBounds) -> tu
     return tuple(binding)
 
 
-def _continuous_min_cost_relaxation(
+def certified_convex_gp_cost_lower_bound(
     vc: dict[str, float],
     cost_model: EvaluationCostModel,
     target_var: float,
     bounds: AllocationBounds,
-) -> float | None:
-    """Compute continuous relaxation lower bound on total cost via SLSQP over real (n_i, n_t, n_r, n_j)."""
-    def obj(x: np.ndarray) -> float:
-        ni, nt, nr, nj = float(x[0]), float(x[1]), float(x[2]), float(x[3])
-        return float(
-            cost_model.fixed_cost
-            + cost_model.n_systems * ni * nt * nr * (cost_model.cost_per_generation + nj * cost_model.cost_per_judge_call)
-        )
+) -> tuple[float | None, bool]:
+    """Compute a mathematically certified global lower bound on min-cost via convex log-GP duality.
 
-    def var_constraint(x: np.ndarray) -> float:
-        ni, nt, nr, nj = float(x[0]), float(x[1]), float(x[2]), float(x[3])
-        v = 2.0 * (
-            vc.get("si", 0.0) / ni
-            + vc.get("st", 0.0) / nt
-            + vc.get("sj", 0.0) / nj
-            + vc.get("sit", 0.0) / (ni * nt)
-            + vc.get("sij", 0.0) / (ni * nj)
-            + vc.get("stj", 0.0) / (nt * nj)
-            + vc.get("sitj", 0.0) / (ni * nt * nj)
-            + vc.get("run", 0.0) / (ni * nt * nr)
-            + vc.get("e", 0.0) / (ni * nt * nr * nj)
-        )
-        return float(target_var - v)
+    Returns (certified_lower_bound_total_cost, is_certified_by_duality).
+    """
+    if target_var <= 0.0:
+        return None, False
 
-    x0 = np.array([bounds.max_i, bounds.max_t, bounds.max_r, bounds.max_j], dtype=np.float64)
-    bnds = [
-        (float(bounds.min_i), float(bounds.max_i)),
-        (float(bounds.min_t), float(bounds.max_t)),
-        (float(bounds.min_r), float(bounds.max_r)),
-        (float(bounds.min_j), float(bounds.max_j)),
-    ]
+    # Build positive cost posynomial terms: c_k * exp(a_k^T u)
+    cost_log_c: list[float] = []
+    cost_exps: list[tuple[float, float, float, float]] = []
+    if cost_model.cost_per_generation > 0.0:
+        cost_log_c.append(float(np.log(cost_model.n_systems * cost_model.cost_per_generation)))
+        cost_exps.append((1.0, 1.0, 1.0, 0.0))
+    if cost_model.cost_per_judge_call > 0.0:
+        cost_log_c.append(float(np.log(cost_model.n_systems * cost_model.cost_per_judge_call)))
+        cost_exps.append((1.0, 1.0, 1.0, 1.0))
+
+    if not cost_log_c:
+        return float(cost_model.fixed_cost), True
+
+    # Build positive variance posynomial terms: 2 * sigma2_f * exp(b_f^T u)
+    var_log_c: list[float] = []
+    var_exps: list[tuple[float, float, float, float]] = []
+    for comp, exp_vec in _VAR_EXPONENTS.items():
+        s2 = float(vc.get(comp, 0.0))
+        if s2 > 0.0:
+            var_log_c.append(float(np.log(2.0 * s2)))
+            var_exps.append(exp_vec)
+
+    if not var_log_c:
+        # Zero variance -> minimum cost is at lower box corner
+        min_var_cost = cost_model.total_cost(
+            n_i=bounds.min_i, n_t=bounds.min_t, n_r=bounds.min_r, n_j=bounds.min_j
+        )
+        return float(min_var_cost), True
+
+    A_cost = np.asarray(cost_exps, dtype=np.float64)  # (m_c, 4)
+    c_log = np.asarray(cost_log_c, dtype=np.float64)
+    A_var = np.asarray(var_exps, dtype=np.float64)  # (m_v, 4)
+    v_log = np.asarray(var_log_c, dtype=np.float64)
+    log_target_var = float(np.log(target_var))
+
+    lo = np.log(np.array([bounds.min_i, bounds.min_t, bounds.min_r, bounds.min_j], dtype=np.float64))
+    hi = np.log(np.array([bounds.max_i, bounds.max_t, bounds.max_r, bounds.max_j], dtype=np.float64))
+
+    def f0_and_grad(u: np.ndarray) -> tuple[float, np.ndarray]:
+        z = c_log + A_cost @ u
+        val = float(special.logsumexp(z))
+        w = np.exp(z - val)
+        return val, w @ A_cost
+
+    def f1_and_grad(u: np.ndarray) -> tuple[float, np.ndarray]:
+        # Constraint: f1(u) = log(V(u)) - log(target_var) <= 0
+        z = v_log + A_var @ u
+        lse = float(special.logsumexp(z))
+        w = np.exp(z - lse)
+        return lse - log_target_var, w @ A_var
+
+    # Solve the strictly convex log-GP to obtain a high-precision primal point u*
+    u0 = 0.5 * (lo + hi)
     res = optimize.minimize(
-        obj,
-        x0=x0,
+        lambda u: f0_and_grad(u)[0],
+        x0=u0,
+        jac=lambda u: f0_and_grad(u)[1],
         method="SLSQP",
-        bounds=bnds,
-        constraints=[{"type": "ineq", "fun": var_constraint}],
+        bounds=list(zip(lo, hi)),
+        constraints=[
+            {
+                "type": "ineq",
+                "fun": lambda u: -f1_and_grad(u)[0],
+                "jac": lambda u: -f1_and_grad(u)[1],
+            }
+        ],
+        options={"ftol": 1e-12, "maxiter": 200},
     )
-    if res.success and var_constraint(res.x) >= -1e-6:
-        return float(res.fun)
-    return None
+    u_star = np.clip(res.x, lo, hi)
+    f0_u, g0 = f0_and_grad(u_star)
+    f1_u, g1 = f1_and_grad(u_star)
+
+    # Exact Lagrangian dual certification over lam >= 0:
+    # By global convexity of f0 + lam * f1, for ANY lam >= 0:
+    #   dual_lb(lam) = f0(u*) + lam * f1(u*) + sum_d min(g_d*(lo_d - u*_d), g_d*(hi_d - u*_d))
+    # is a 100% mathematically certified lower bound on the optimal log variable cost f0*.
+    def dual_lb(lam: float) -> float:
+        g = g0 + lam * g1
+        box_min = float(np.sum(np.minimum(g * (lo - u_star), g * (hi - u_star))))
+        return f0_u + lam * f1_u + box_min
+
+    # Maximize the certified dual lower bound over lam >= 0 (1D concave maximization)
+    # Candidate KKT multiplier from free coordinates where lo < u* < hi
+    free_mask = (u_star > lo + 1e-7) & (u_star < hi - 1e-7) & (np.abs(g1) > 1e-12)
+    cand_lams = [0.0]
+    if np.any(free_mask):
+        ratios = -g0[free_mask] / g1[free_mask]
+        cand_lams.extend([float(r) for r in ratios if r >= 0.0 and np.isfinite(r)])
+
+    opt_lam = optimize.minimize_scalar(
+        lambda lam: -dual_lb(max(0.0, float(lam))),
+        bounds=(0.0, max(100.0, max(cand_lams) * 4.0 + 1.0)),
+        method="bounded",
+    )
+    best_lam = max(0.0, float(opt_lam.x))
+    best_log_lb = max(dual_lb(best_lam), *(dual_lb(c) for c in cand_lams))
+    certified_total_cost = float(cost_model.fixed_cost + np.exp(best_log_lb))
+    return certified_total_cost, True
 
 
 def optimize_allocation_for_mde(
@@ -234,13 +321,12 @@ def optimize_allocation_for_mde(
             ),
         )
 
-    # Target variance corresponding to target_mde (solve SE for MDE_exact(SE) = target_mde)
-    target_se = float(best_point.se * (target_mde / max(best_point.mde_exact, 1e-12)))
-    cont_lb = _continuous_min_cost_relaxation(
-        fit.variance_components, cost_model, target_se**2, bounds
+    # Exact SE corresponding to target_mde (since mde_exact is strictly proportional to SE)
+    mde_per_unit_se = mde_exact(1.0, alpha=alpha, power_target=power_target)
+    target_var = (target_mde / mde_per_unit_se) ** 2
+    cont_lb, certified = certified_convex_gp_cost_lower_bound(
+        fit.variance_components, cost_model, target_var, bounds
     )
-    if cont_lb is not None:
-        cont_lb = min(cont_lb, best_point.total_cost)
 
     return AllocationResult(
         feasible=True,
@@ -252,6 +338,7 @@ def optimize_allocation_for_mde(
         structural_floor_var=floor_var,
         structural_floor_mde=floor_mde,
         continuous_relaxation_lower_bound=cont_lb,
+        lower_bound_certified_by_duality=certified,
         binding_constraints=_detect_binding_constraints(best_point, bounds),
     )
 

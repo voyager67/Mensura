@@ -97,8 +97,11 @@ class TestEdgeCasesAndSecurity(unittest.TestCase):
         )
         self.assertTrue(res.feasible)
         assert res.best_design is not None
-        if res.continuous_relaxation_lower_bound is not None:
-            self.assertLessEqual(res.continuous_relaxation_lower_bound, res.best_design.total_cost + 1e-6)
+        self.assertTrue(res.lower_bound_certified_by_duality)
+        self.assertIsNotNone(res.continuous_relaxation_lower_bound)
+        assert res.continuous_relaxation_lower_bound is not None
+        self.assertGreater(res.continuous_relaxation_lower_bound, 0.0)
+        self.assertLessEqual(res.continuous_relaxation_lower_bound, res.best_design.total_cost + 1e-6)
 
 
 if __name__ == "__main__":
