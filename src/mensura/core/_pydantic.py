@@ -11,7 +11,7 @@ PYDANTIC_MAJOR: int = int(pydantic.__version__.split(".")[0])
 PYDANTIC_V2: bool = PYDANTIC_MAJOR >= 2
 
 if PYDANTIC_V2:
-    from pydantic import ConfigDict, field_validator, model_validator
+    from pydantic import ConfigDict, field_validator
 
     class MensuraBaseModel(BaseModel):
         """Base model forbidding extra fields and serializing enum values (Pydantic v2)."""
@@ -19,7 +19,7 @@ if PYDANTIC_V2:
         model_config = ConfigDict(extra="forbid", use_enum_values=True)
 
 else:
-    from pydantic import root_validator, validator  # type: ignore[no-redef]
+    from pydantic import validator  # type: ignore[no-redef]
 
     class MensuraBaseModel(BaseModel):  # type: ignore[no-redef]
         """Base model forbidding extra fields and serializing enum values (Pydantic v1)."""

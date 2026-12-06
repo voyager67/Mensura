@@ -17,7 +17,6 @@ from mensura.estimators import fit_balanced_mom
 from mensura.power import (
     mde_approx,
     mde_exact,
-    probability_of_correct_sign,
     summarize_power,
     two_sided_power,
 )

@@ -182,5 +182,21 @@ def allocate(
         _handle_error(exc)
 
 
+
+@cli.command()
+@click.option("--host", default="127.0.0.1", type=str, help="Bind host (default localhost).")
+@click.option("--port", default=8000, type=int, help="Bind port.")
+def serve(host: str, port: int) -> None:
+    """Launch the MENSURA FastAPI service and browser research dashboard."""
+    try:
+        import uvicorn
+    except ImportError:
+        click.echo('Install API extras first: pip install "mensura[api]"', err=True)
+        sys.exit(7)
+    from mensura.api.service import create_app
+
+    uvicorn.run(create_app(), host=host, port=port)
+
+
 if __name__ == "__main__":
     cli()

@@ -23,7 +23,6 @@ if str(REPO_ROOT / "src") not in sys.path:
 
 from mensura.core.config import make_rng
 from mensura.estimators import is_bayesian_backend_available
-from mensura.schema import OutcomeType, ScoreRecord
 
 
 def main() -> int:

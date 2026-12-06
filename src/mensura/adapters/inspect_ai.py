@@ -3,19 +3,21 @@
 Pinned upstream reference from M0: UKGovernmentBEIS/inspect_ai @ 987f9fa (v0.3.295, MIT).
 Reads pre-reducer `samples` (preserving `epoch` as `run_id` and each scorer key in
 `sample.scores` as `judge_id`) rather than collapsed post-reducer summary metrics.
+Enforces archive path-traversal and uncompressed-size limits when reading `.eval` archives.
 """
 
 from __future__ import annotations
 
 import json
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from mensura.core.errors import AdapterError
 from mensura.schema.records import OutcomeType, ScoreRecord
 
 INSPECT_PINNED_COMMIT = "987f9fa"
+MAX_ARCHIVE_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # 50 MiB zip-bomb guard
 
 
 def _parse_inspect_value(value: Any) -> tuple[float, OutcomeType]:
@@ -43,9 +45,29 @@ def _parse_inspect_value(value: Any) -> tuple[float, OutcomeType]:
     )
 
 
+def _validate_zip_member_safe(info: zipfile.ZipInfo, running_total: int) -> int:
+    """Reject archive path traversal (zip-slip) and oversized uncompressed entries."""
+    member_path = PurePosixPath(info.filename)
+    if member_path.is_absolute() or ".." in member_path.parts or "\\" in info.filename:
+        raise AdapterError(
+            f"Unsafe archive member path rejected: {info.filename!r}.",
+            remedy="Inspect .eval archives must only contain safe relative paths without '..'.",
+        )
+    new_total = running_total + int(info.file_size)
+    if new_total > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+        raise AdapterError(
+            f"Archive uncompressed size exceeds safety cap ({MAX_ARCHIVE_UNCOMPRESSED_BYTES} bytes).",
+            remedy="Split oversized Inspect archives before ingestion.",
+        )
+    return new_total
+
+
 def _load_inspect_payload(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if path.suffix == ".eval" or zipfile.is_zipfile(path):
         with zipfile.ZipFile(path, "r") as zf:
+            total_bytes = 0
+            for info in zf.infolist():
+                total_bytes = _validate_zip_member_safe(info, total_bytes)
             names = zf.namelist()
             header: dict[str, Any] = {}
             if "header.json" in names:

@@ -11,7 +11,6 @@ Security & sandboxing invariants:
 from __future__ import annotations
 
 import base64
-import io
 import json
 import tempfile
 import uuid
@@ -25,7 +24,6 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from mensura import __version__
 from mensura.allocation import AllocationBounds, EvaluationCostModel, optimize_allocation_for_mde
 from mensura.comparison import compare_systems_paired
-from mensura.core._pydantic import model_to_dict
 from mensura.core.errors import (
     DesignIdentifiabilityError,
     FeatureUnavailableError,
