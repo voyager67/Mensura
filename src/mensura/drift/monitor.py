@@ -11,7 +11,7 @@ import hashlib
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 from scipy import stats
@@ -62,6 +62,8 @@ class DriftAlert:
 
 
 def compute_psi(baseline: np.ndarray, current: np.ndarray, n_bins: int = 10) -> float:
+    if baseline.size == 0 or current.size == 0:
+        raise ValueError("baseline and current arrays must be non-empty.")
     """Compute Population Stability Index (PSI) between baseline and current distributions."""
     edges = np.quantile(baseline, np.linspace(0.0, 1.0, n_bins + 1))
     edges = np.unique(edges)

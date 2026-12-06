@@ -557,5 +557,25 @@ class TestExpandedAPIAndCLI(unittest.TestCase):
             self.assertGreaterEqual(len(r_aud.json()["events"]), 1)
 
 
+
+    def test_compute_psi_rejects_empty_arrays_cleanly(self) -> None:
+        from mensura.drift import compute_psi
+        with self.assertRaises(ValueError):
+            compute_psi(np.array([]), np.array([]))
+
+    def test_api_invalid_payloads_never_return_500(self) -> None:
+        client = TestClient(create_app(), raise_server_exceptions=False)
+        bad_requests = [
+            client.post("/api/traces/import", content=b"{bad-json", headers={"Content-Type": "application/json"}),
+            client.post("/api/drift/evaluate", json={}),
+            client.post("/api/ci/evaluate", json={}),
+            client.post("/api/judges/audit", json={"rater_a": [], "rater_b": []}),
+            client.post("/api/benchmarks/audit", json={}),
+            client.post("/api/efficiency/summarize", json={"observations": []}),
+        ]
+        for resp in bad_requests:
+            self.assertIn(resp.status_code, (400, 422), f"Unexpected {resp.status_code}: {resp.text}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -121,6 +121,42 @@ def create_app(*, db_path: str | Path | None = None) -> FastAPI:
     )
 
     resolved_db = db_path if db_path is not None else os.environ.get("MENSURA_DB_PATH", ":memory:")
+    @app.exception_handler(PermissionErrorMensura)
+    async def _perm_err(_request: Request, exc: PermissionErrorMensura) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"detail": redact_text(exc.format_user_message())})
+
+    @app.exception_handler(FeatureUnavailableError)
+    async def _unavail_err(_request: Request, exc: FeatureUnavailableError) -> JSONResponse:
+        return JSONResponse(status_code=501, content={"detail": redact_text(exc.format_user_message())})
+
+    @app.exception_handler(DesignIdentifiabilityError)
+    async def _design_err(_request: Request, exc: DesignIdentifiabilityError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": redact_text(exc.format_user_message())})
+
+    @app.exception_handler(ValidationGateError)
+    async def _gate_err(_request: Request, exc: ValidationGateError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": redact_text(exc.format_user_message())})
+
+    @app.exception_handler(MensuraError)
+    async def _mensura_err(_request: Request, exc: MensuraError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": redact_text(exc.format_user_message())})
+
+    @app.exception_handler(json.JSONDecodeError)
+    async def _json_err(_request: Request, exc: json.JSONDecodeError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": redact_text(f"Invalid JSON payload: {exc}")})
+
+    @app.exception_handler(KeyError)
+    async def _key_err(_request: Request, exc: KeyError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": redact_text(f"Missing required field: {exc}")})
+
+    @app.exception_handler(ValueError)
+    async def _val_err(_request: Request, exc: ValueError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": redact_text(str(exc))})
+
+    @app.exception_handler(TypeError)
+    async def _type_err(_request: Request, exc: TypeError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": redact_text(str(exc))})
+
     store = MetadataStore(db_path=resolved_db)
     store.migrate_up()
     if store._conn.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0] == 0:
