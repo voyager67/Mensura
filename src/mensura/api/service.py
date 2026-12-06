@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -111,7 +112,7 @@ def _extract_actor(request: Request) -> Actor:
     return Actor(actor_id=actor_id, role=role)
 
 
-def create_app(*, db_path: str | Path = ":memory:") -> FastAPI:
+def create_app(*, db_path: str | Path | None = None) -> FastAPI:
     """Create a configured, self-contained MENSURA FastAPI application."""
     app = FastAPI(
         title="MENSURA Evaluation Measurement & Platform API",
@@ -119,9 +120,11 @@ def create_app(*, db_path: str | Path = ":memory:") -> FastAPI:
         description="Measurement-theoretic evaluation infrastructure API & multi-view research dashboard.",
     )
 
-    store = MetadataStore(db_path=db_path)
+    resolved_db = db_path if db_path is not None else os.environ.get("MENSURA_DB_PATH", ":memory:")
+    store = MetadataStore(db_path=resolved_db)
     store.migrate_up()
-    store.create_workspace("ws_default", "Default Research Workspace")
+    if store._conn.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0] == 0:
+        store.create_workspace("Default Research Workspace", "system")
 
     # In-memory session stores (no arbitrary filesystem persistence)
     datasets: dict[str, dict[str, Any]] = {}
@@ -431,10 +434,9 @@ def create_app(*, db_path: str | Path = ":memory:") -> FastAPI:
         except PermissionErrorMensura as exc:
             raise HTTPException(status_code=403, detail=exc.format_user_message()) from exc
         body = await request.json()
-        ws_id = str(body.get("workspace_id") or f"ws_{uuid.uuid4().hex[:8]}")
-        name = redact_text(str(body.get("name") or ws_id))
-        store.create_workspace(ws_id, name)
-        return JSONResponse({"workspace_id": ws_id, "name": name})
+        name = redact_text(str(body.get("name") or f"Workspace {uuid.uuid4().hex[:6]}"))
+        created = store.create_workspace(name, actor.actor_id)
+        return JSONResponse(created)
 
     @app.get("/api/plugins")
     def list_plugins() -> JSONResponse:

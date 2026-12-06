@@ -536,5 +536,26 @@ class TestExpandedAPIAndCLI(unittest.TestCase):
             self.assertTrue((Path(tmp) / "report.html").exists())
 
 
+
+    def test_persistent_sqlite_db_across_app_restarts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_file = Path(tmp) / "persisted.sqlite3"
+            c1 = TestClient(create_app(db_path=db_file))
+            r_ws = c1.post(
+                "/api/workspaces",
+                json={"name": "Persisted Lab"},
+                headers={"X-Mensura-Role": "admin", "X-Mensura-Actor": "admin_1"},
+            )
+            self.assertEqual(r_ws.status_code, 200)
+            self.assertEqual(r_ws.json()["name"], "Persisted Lab")
+            self.assertEqual(r_ws.json()["owner_id"], "admin_1")
+
+            # Restart a second app instance against the same on-disk DB
+            c2 = TestClient(create_app(db_path=db_file))
+            r_aud = c2.get("/api/audit", headers={"X-Mensura-Role": "admin"})
+            self.assertEqual(r_aud.status_code, 200)
+            self.assertGreaterEqual(len(r_aud.json()["events"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

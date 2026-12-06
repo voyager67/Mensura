@@ -106,6 +106,12 @@
       <div class="card">
         <h3>Platform Governance, Plugins &amp; RBAC Audit Log</h3>
         <div class="row">
+          <label for="rbac-role" class="muted">Role:</label>
+          <select id="rbac-role">
+            <option value="admin" selected>admin (audit:read allowed)</option>
+            <option value="researcher">researcher (403 on audit)</option>
+            <option value="viewer">viewer (read-only)</option>
+          </select>
           <button class="primary" onclick="loadAudit()">Refresh Audit Log</button>
         </div>
         <pre id="audit-output">Click to inspect recent RBAC audit events.</pre>
@@ -203,8 +209,9 @@
       document.getElementById('slices-output').textContent = JSON.stringify(await r.json(), null, 2);
     }
     async function loadAudit() {
-      const r = await fetch('/api/audit');
-      document.getElementById('audit-output').textContent = JSON.stringify(await r.json(), null, 2);
+      const role = document.getElementById('rbac-role').value;
+      const r = await fetch('/api/audit', { headers: { 'X-Mensura-Role': role, 'X-Mensura-Actor': 'dashboard_user' } });
+      document.getElementById('audit-output').textContent = `HTTP ${r.status}\n` + JSON.stringify(await r.json(), null, 2);
     }
     checkHealth();
   </script>
