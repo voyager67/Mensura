@@ -11,7 +11,7 @@ WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 
-RUN pip install --upgrade pip && pip install ".[api]" && chown -R mensura:mensura /app
+RUN pip install --upgrade pip && pip install ".[api]" && mkdir -p /data && chown -R mensura:mensura /app /data
 
 USER mensura
 EXPOSE 8000
