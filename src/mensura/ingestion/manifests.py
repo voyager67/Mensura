@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from pydantic import Field
 
 from mensura.core._pydantic import MensuraBaseModel, model_to_dict
-
 from mensura.core.errors import IngestionError
 from mensura.schema.versions import SCHEMA_VERSION_V1
 
@@ -42,7 +41,6 @@ class FileChecksum(MensuraBaseModel):
     size_bytes: int
 
 
-
 class DatasetManifest(MensuraBaseModel):
     """Immutable manifest for datasets, fixtures, or derived artifacts."""
 
@@ -50,7 +48,7 @@ class DatasetManifest(MensuraBaseModel):
     schema_version: str = Field(default=SCHEMA_VERSION_V1)
     name: str
     license: str
-    created_utc: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_utc: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     source_description: str
     contains_item_text: bool = Field(
         default=False,
@@ -61,7 +59,6 @@ class DatasetManifest(MensuraBaseModel):
     files: list[FileChecksum] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
-
     def write(self, path: str | Path) -> Path:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -69,7 +66,7 @@ class DatasetManifest(MensuraBaseModel):
         return p
 
     @classmethod
-    def read(cls, path: str | Path) -> "DatasetManifest":
+    def read(cls, path: str | Path) -> DatasetManifest:
         p = Path(path)
         if not p.exists():
             raise IngestionError(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from mensura.core.errors import DesignIdentifiabilityError, FeatureUnavailableError
 from mensura.design.diagnostics import DesignDiagnosticsReport, diagnose_design

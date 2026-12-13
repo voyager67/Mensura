@@ -10,11 +10,11 @@ from pathlib import Path
 from click.testing import CliRunner
 
 from mensura.cli.main import cli
-from mensura.ingestion import write_parquet
-from mensura.reporting import EvalCard
-from mensura.estimators import fit_balanced_mom
 from mensura.comparison import compare_systems_paired
+from mensura.estimators import fit_balanced_mom
+from mensura.ingestion import write_parquet
 from mensura.power import summarize_power
+from mensura.reporting import EvalCard
 from tests.statistical.test_m4_estimators import simulate_crossed_dataset
 
 

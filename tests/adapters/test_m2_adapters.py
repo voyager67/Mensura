@@ -77,12 +77,22 @@ class TestM2Adapters(unittest.TestCase):
                 for idx, s in enumerate(samples):
                     zf.writestr(f"samples/sample_{idx}.json", json.dumps(s))
             recs_zip = load_inspect_log(p_zip)
-            self.assertEqual([model_to_dict(r) for r in recs_zip], [model_to_dict(r) for r in recs_json])
+            self.assertEqual(
+                [model_to_dict(r) for r in recs_zip], [model_to_dict(r) for r in recs_json]
+            )
 
     def test_olmes_contract_and_native_id(self) -> None:
         rows = [
-            {"doc_id": 0, "native_id": "Mercury_1", "metrics": {"primary_score": 1.0, "acc_raw": 1.0}},
-            {"doc_id": 1, "native_id": "Mercury_2", "metrics": {"primary_score": 0.0, "acc_raw": 0.0}},
+            {
+                "doc_id": 0,
+                "native_id": "Mercury_1",
+                "metrics": {"primary_score": 1.0, "acc_raw": 1.0},
+            },
+            {
+                "doc_id": 1,
+                "native_id": "Mercury_2",
+                "metrics": {"primary_score": 0.0, "acc_raw": 0.0},
+            },
         ]
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "task-000-arc-predictions.jsonl"

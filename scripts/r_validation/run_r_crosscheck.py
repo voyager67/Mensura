@@ -49,8 +49,16 @@ def _simulate(
     u_si = rng.normal(0.0, np.sqrt(0.25), size=(2, n_i))
     u_st = rng.normal(0.0, np.sqrt(0.12), size=(2, n_t))
     u_sj = rng.normal(0.0, np.sqrt(0.10), size=(2, n_j)) if n_j > 1 else np.zeros((2, 1))
-    u_run = rng.normal(0.0, np.sqrt(0.20), size=(2, n_i, n_t, n_r)) if not binary else np.zeros((2, n_i, n_t, n_r))
-    eps = rng.normal(0.0, np.sqrt(0.15), size=(2, n_i, n_t, n_r, n_j)) if not binary else np.zeros((2, n_i, n_t, n_r, n_j))
+    u_run = (
+        rng.normal(0.0, np.sqrt(0.20), size=(2, n_i, n_t, n_r))
+        if not binary
+        else np.zeros((2, n_i, n_t, n_r))
+    )
+    eps = (
+        rng.normal(0.0, np.sqrt(0.15), size=(2, n_i, n_t, n_r, n_j))
+        if not binary
+        else np.zeros((2, n_i, n_t, n_r, n_j))
+    )
 
     recs: list[ScoreRecord] = []
     for s in range(2):
@@ -60,7 +68,16 @@ def _simulate(
                     for j in range(n_j):
                         if drop_frac > 0.0 and rng.random() < drop_frac:
                             continue
-                        eta = fixed[s] + u_i[i] + u_t[t] + u_j[j] + u_si[s, i] + u_st[s, t] + u_sj[s, j] + u_run[s, i, t, r]
+                        eta = (
+                            fixed[s]
+                            + u_i[i]
+                            + u_t[t]
+                            + u_j[j]
+                            + u_si[s, i]
+                            + u_st[s, t]
+                            + u_sj[s, j]
+                            + u_run[s, i, t, r]
+                        )
                         if binary:
                             y = float(rng.binomial(1, 1.0 / (1.0 + np.exp(-eta))))
                         else:
@@ -75,7 +92,9 @@ def _simulate(
                                 run_id=f"run_{r}",
                                 judge_id=f"jdg_{j}",
                                 score=y,
-                                outcome_type=OutcomeType.BINARY if binary else OutcomeType.CONTINUOUS,
+                                outcome_type=OutcomeType.BINARY
+                                if binary
+                                else OutcomeType.CONTINUOUS,
                             )
                         )
     return recs
@@ -120,7 +139,10 @@ def _run_case(
 
 def main() -> int:
     if shutil.which("Rscript") is None:
-        print("ERROR: Rscript not found in PATH. Run on a host with R + lme4 + jsonlite.", file=sys.stderr)
+        print(
+            "ERROR: Rscript not found in PATH. Run on a host with R + lme4 + jsonlite.",
+            file=sys.stderr,
+        )
         return 2
 
     r_script = REPO_ROOT / "scripts" / "r_validation" / "validate_against_lme4.R"
@@ -133,12 +155,26 @@ def main() -> int:
         for seed in range(2000, 2020):
             recs = _simulate(seed, n_i=16, n_t=2, n_r=2, n_j=2, binary=False)
             balanced_results.append(
-                _run_case(td, r_script, f"bal_{seed}", recs, ["i", "t", "j", "si", "st", "sj", "run", "e"], "continuous")
+                _run_case(
+                    td,
+                    r_script,
+                    f"bal_{seed}",
+                    recs,
+                    ["i", "t", "j", "si", "st", "sj", "run", "e"],
+                    "continuous",
+                )
             )
         for seed in range(2500, 2505):
             recs = _simulate(seed, n_i=16, n_t=2, n_r=2, n_j=2, binary=False, drop_frac=0.10)
             unbalanced_results.append(
-                _run_case(td, r_script, f"unbal_{seed}", recs, ["i", "t", "si", "st", "run", "e"], "continuous")
+                _run_case(
+                    td,
+                    r_script,
+                    f"unbal_{seed}",
+                    recs,
+                    ["i", "t", "si", "st", "run", "e"],
+                    "continuous",
+                )
             )
         for seed in range(3000, 3005):
             recs = _simulate(seed, n_i=20, n_t=2, n_r=2, n_j=1, binary=True)

@@ -8,8 +8,8 @@ withholds confidence intervals whenever the convergence rate falls below thresho
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 import numpy as np
 from scipy import special
@@ -78,7 +78,7 @@ def _simulate_from_fit(
         )
 
     sim_records: list[ScoreRecord] = []
-    for rec, y_val in zip(records, y_sim):
+    for rec, y_val in zip(records, y_sim, strict=True):
         d = model_to_dict(rec)
         d["score"] = float(y_val)
         sim_records.append(ScoreRecord(**d))
@@ -111,7 +111,9 @@ def run_parametric_bootstrap(
     rng = make_rng(seed)
     comps = list(fit.variance_components.keys())
     systems = list(structure.systems)
-    pairs = [(systems[a], systems[b]) for a in range(len(systems)) for b in range(a + 1, len(systems))]
+    pairs = [
+        (systems[a], systems[b]) for a in range(len(systems)) for b in range(a + 1, len(systems))
+    ]
 
     vc_samples: dict[str, list[float]] = {c: [] for c in comps}
     fe_samples: dict[str, list[float]] = {s: [] for s in systems}

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 
 import numpy as np
 from scipy import stats
@@ -12,9 +12,7 @@ from mensura.comparison.covariance import general_component_paired_variance
 from mensura.estimators.base import EstimationResult
 
 
-def paired_variance_divisors(
-    *, n_i: int, n_t: int, n_r: int, n_j: int
-) -> dict[str, float]:
+def paired_variance_divisors(*, n_i: int, n_t: int, n_r: int, n_j: int) -> dict[str, float]:
     """Return exact facet divisors q_f for the 9 paired-comparison components in M0."""
     return {
         "si": float(n_i),
@@ -204,8 +202,16 @@ def compute_g_and_phi_coefficients(
     abs_err = rel_err + sum(
         float(variance_components.get(c, 0.0)) / q for c, q in abs_extra_divs.items()
     )
-    g_coeff = system_effect_var / (system_effect_var + rel_err) if (system_effect_var + rel_err) > 0 else 0.0
-    phi_coeff = system_effect_var / (system_effect_var + abs_err) if (system_effect_var + abs_err) > 0 else 0.0
+    g_coeff = (
+        system_effect_var / (system_effect_var + rel_err)
+        if (system_effect_var + rel_err) > 0
+        else 0.0
+    )
+    phi_coeff = (
+        system_effect_var / (system_effect_var + abs_err)
+        if (system_effect_var + abs_err) > 0
+        else 0.0
+    )
     return {
         "relative_error_var": float(rel_err),
         "absolute_error_var": float(abs_err),

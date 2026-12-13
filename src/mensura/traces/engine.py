@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from mensura.core.errors import IngestionError
 from mensura.core.logging import redact_text
@@ -194,8 +195,20 @@ def _parse_raw_span(raw: dict[str, Any], *, payload_policy: str = "redacted") ->
         in_tok = in_tok if in_tok is not None else mlflow_tok.get("input_tokens")
         out_tok = out_tok if out_tok is not None else mlflow_tok.get("output_tokens")
 
-    start_ms = float(raw.get("start_time_ms", raw.get("startTimeUnixNano", 0.0) / 1e6 if "startTimeUnixNano" in raw else 0.0))
-    end_ms = float(raw.get("end_time_ms", raw.get("endTimeUnixNano", start_ms * 1e6) / 1e6 if "endTimeUnixNano" in raw else start_ms))
+    start_ms = float(
+        raw.get(
+            "start_time_ms",
+            raw.get("startTimeUnixNano", 0.0) / 1e6 if "startTimeUnixNano" in raw else 0.0,
+        )
+    )
+    end_ms = float(
+        raw.get(
+            "end_time_ms",
+            raw.get("endTimeUnixNano", start_ms * 1e6) / 1e6
+            if "endTimeUnixNano" in raw
+            else start_ms,
+        )
+    )
 
     in_payload = _apply_payload_policy(
         _attr("gen_ai.input.messages", "mlflow.spanInputs", "input_payload"), payload_policy
@@ -221,12 +234,16 @@ def _parse_raw_span(raw: dict[str, Any], *, payload_policy: str = "redacted") ->
         status=str(raw.get("status") or ("error" if error_class else "ok")).lower(),
         error_class=str(error_class) if error_class is not None else None,
         service_name=str(raw["service_name"]) if raw.get("service_name") is not None else None,
-        session_id=str(_attr("gen_ai.conversation.id", "session_id")) if _attr("gen_ai.conversation.id", "session_id") is not None else None,
+        session_id=str(_attr("gen_ai.conversation.id", "session_id"))
+        if _attr("gen_ai.conversation.id", "session_id") is not None
+        else None,
         request_id=str(raw["request_id"]) if raw.get("request_id") is not None else None,
         provider=str(provider) if provider is not None else None,
         model=str(model) if model is not None else None,
         model_version=str(raw["model_version"]) if raw.get("model_version") is not None else None,
-        prompt_version=str(_attr("gen_ai.prompt.name", "prompt_version")) if _attr("gen_ai.prompt.name", "prompt_version") is not None else None,
+        prompt_version=str(_attr("gen_ai.prompt.name", "prompt_version"))
+        if _attr("gen_ai.prompt.name", "prompt_version") is not None
+        else None,
         tool_name=str(tool_name) if tool_name is not None else None,
         agent_name=str(agent_name) if agent_name is not None else None,
         input_tokens=int(in_tok) if in_tok is not None else None,
@@ -248,7 +265,10 @@ def import_traces(
     if isinstance(source, (str, Path)):
         p = Path(source)
         if not p.exists():
-            raise IngestionError(f"Trace file not found: {p.name}", remedy="Provide an existing JSON or JSONL trace path.")
+            raise IngestionError(
+                f"Trace file not found: {p.name}",
+                remedy="Provide an existing JSON or JSONL trace path.",
+            )
         if p.suffix.lower() == ".jsonl":
             with p.open("r", encoding="utf-8") as fh:
                 for line in fh:
@@ -266,7 +286,10 @@ def import_traces(
             elif isinstance(doc, dict) and "spans" in doc:
                 raw_spans.extend(doc["spans"])
             else:
-                raise IngestionError("Unsupported trace JSON structure.", remedy="Provide OTLP resourceSpans, {spans: [...]}, or JSONL.")
+                raise IngestionError(
+                    "Unsupported trace JSON structure.",
+                    remedy="Provide OTLP resourceSpans, {spans: [...]}, or JSONL.",
+                )
     else:
         raw_spans = list(source)
 
@@ -321,7 +344,9 @@ def get_trace_tree(spans: Iterable[SpanRecord], trace_id: str) -> TraceTreeAnaly
     """Reconstruct span tree, critical path, error waterfall, and trace-quality diagnostics."""
     t_spans = [s for s in spans if s.trace_id == trace_id]
     if not t_spans:
-        raise IngestionError(f"No spans found for trace_id={trace_id!r}.", remedy="Check trace_id filter.")
+        raise IngestionError(
+            f"No spans found for trace_id={trace_id!r}.", remedy="Check trace_id filter."
+        )
 
     diagnostics: list[str] = []
     by_id: dict[str, SpanRecord] = {}
@@ -386,12 +411,18 @@ def get_trace_tree(spans: Iterable[SpanRecord], trace_id: str) -> TraceTreeAnaly
     start_min = min(s.start_time_ms for s in t_spans)
     end_max = max(s.end_time_ms for s in t_spans)
     errors = [
-        {"span_id": s.span_id, "operation": s.operation, "tool_name": s.tool_name, "error_class": s.error_class}
+        {
+            "span_id": s.span_id,
+            "operation": s.operation,
+            "tool_name": s.tool_name,
+            "error_class": s.error_class,
+        }
         for s in sorted(t_spans, key=lambda x: x.start_time_ms)
         if s.status == "error"
     ]
     is_valid = not any(
-        d.startswith(("Orphan", "Cycle", "Malformed", "Self-referential", "Duplicate")) for d in diagnostics
+        d.startswith(("Orphan", "Cycle", "Malformed", "Self-referential", "Duplicate"))
+        for d in diagnostics
     )
 
     return TraceTreeAnalysis(

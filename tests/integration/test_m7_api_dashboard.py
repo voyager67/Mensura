@@ -78,7 +78,10 @@ class TestM7ApiAndDashboard(unittest.TestCase):
         ]
         r_imp = self.client.post(
             "/api/datasets/import",
-            json={"name": "secret sk-1234567890abcdef /working_dir/private", "records": ordinal_recs},
+            json={
+                "name": "secret sk-1234567890abcdef /working_dir/private",
+                "records": ordinal_recs,
+            },
         )
         self.assertEqual(r_imp.status_code, 200)
         imp_json = json.dumps(r_imp.json())

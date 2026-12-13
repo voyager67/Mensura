@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _PUNCT_RE = re.compile(r"[^\w\s]")
@@ -102,7 +103,9 @@ def audit_split_leakage(
     for eid, etxt in eval_items.items():
         eh = fingerprint_text(etxt)
         if eh in train_hashes:
-            exact_leaks.append({"eval_item": eid, "train_item": train_hashes[eh], "fingerprint": eh})
+            exact_leaks.append(
+                {"eval_item": eid, "train_item": train_hashes[eh], "fingerprint": eh}
+            )
             continue
         es = token_shingles(etxt, k=3)
         for tid, ts in train_shingles.items():
@@ -119,7 +122,9 @@ def audit_split_leakage(
         max_train_t = max(train_timestamps.values())
         for eid, et in eval_timestamps.items():
             if et < max_train_t:
-                temporal_violations.append({"eval_item": eid, "eval_time": et, "max_train_time": max_train_t})
+                temporal_violations.append(
+                    {"eval_item": eid, "eval_time": et, "max_train_time": max_train_t}
+                )
 
     return {
         "n_exact_leaks": len(exact_leaks),

@@ -17,15 +17,15 @@ from __future__ import annotations
 import hmac
 import json
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import Enum
-from typing import Mapping
+from enum import StrEnum
 
 from mensura.core.errors import MensuraError
 from mensura.platform.db import MetadataStore
 
 
-class Role(str, Enum):
+class Role(StrEnum):
     OWNER = "owner"
     ADMIN = "admin"
     RESEARCHER = "researcher"
@@ -138,7 +138,9 @@ class TokenAuthProvider:
         local_dev_actor: Actor | None = None,
     ) -> None:
         if mode not in ("local_dev", "production"):
-            raise ValueError(f"Unsupported deployment mode: {mode!r}. Expected 'local_dev' or 'production'.")
+            raise ValueError(
+                f"Unsupported deployment mode: {mode!r}. Expected 'local_dev' or 'production'."
+            )
         self.mode = mode
         self._tokens: dict[str, Actor] = dict(tokens or {})
         # In local_dev mode without configured tokens, default to non-admin researcher
@@ -153,7 +155,9 @@ class TokenAuthProvider:
         if raw_json:
             parsed = json.loads(raw_json)
             if not isinstance(parsed, dict):
-                raise ValueError("MENSURA_AUTH_TOKENS_JSON must be a JSON object mapping token -> {actor_id, role}.")
+                raise ValueError(
+                    "MENSURA_AUTH_TOKENS_JSON must be a JSON object mapping token -> {actor_id, role}."
+                )
             for tok, spec in parsed.items():
                 if not isinstance(tok, str) or not tok or not isinstance(spec, dict):
                     raise ValueError("Invalid token entry in MENSURA_AUTH_TOKENS_JSON.")

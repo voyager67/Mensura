@@ -6,8 +6,9 @@ no valid hardware energy counter is supplied (never fabricates GPU energy from T
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -71,8 +72,14 @@ def summarize_efficiency(
         total_cost = 0.0
         cost_basis = "unavailable"
 
-    energy_vals = [o.measured_energy_joules for o in observations if o.measured_energy_joules is not None]
-    energy_status = EvidenceStatus.STABLE.value if len(energy_vals) == n_total else EvidenceStatus.UNAVAILABLE.value
+    energy_vals = [
+        o.measured_energy_joules for o in observations if o.measured_energy_joules is not None
+    ]
+    energy_status = (
+        EvidenceStatus.STABLE.value
+        if len(energy_vals) == n_total
+        else EvidenceStatus.UNAVAILABLE.value
+    )
 
     return {
         "system_id": observations[0].system_id,

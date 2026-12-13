@@ -22,7 +22,14 @@ class TestReproducibility(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t1, tempfile.TemporaryDirectory() as t2:
             for td in (t1, t2):
                 subprocess.run(
-                    [sys.executable, str(REPO_ROOT / "scripts" / "reproduce_quick.py"), "--output-dir", td, "--seed", "2026"],
+                    [
+                        sys.executable,
+                        str(REPO_ROOT / "scripts" / "reproduce_quick.py"),
+                        "--output-dir",
+                        td,
+                        "--seed",
+                        "2026",
+                    ],
                     cwd=str(REPO_ROOT),
                     env=env,
                     check=True,

@@ -35,7 +35,7 @@ class RankAnalysisResult:
 def _project_sparse_left(X_ortho: np.ndarray, Z: sparse.csr_matrix) -> np.ndarray:
     """Compute P Z = Z - Q (Q^T Z) where Q = X_ortho has orthonormal columns."""
     Z_dense = Z.toarray()
-    return Z_dense - X_ortho @ (X_ortho.T @ Z_dense)
+    return np.asarray(Z_dense - X_ortho @ (X_ortho.T @ Z_dense), dtype=np.float64)
 
 
 def compute_reml_gram_rank(

@@ -6,8 +6,9 @@ Never equates high inter-judge agreement with ground-truth correctness.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 from scipy import stats
@@ -68,10 +69,11 @@ def compute_cohens_kappa(rater_a: Sequence[Any], rater_b: Sequence[Any]) -> floa
     if len(rater_a) != len(rater_b) or len(rater_a) == 0:
         raise ValueError("Rater sequences must have equal non-zero length.")
     n = len(rater_a)
-    p_o = sum(1 for a, b in zip(rater_a, rater_b) if a == b) / float(n)
+    p_o = sum(1 for a, b in zip(rater_a, rater_b, strict=True) if a == b) / float(n)
     cats = sorted(set(rater_a) | set(rater_b))
     p_e = sum(
-        (sum(1 for a in rater_a if a == c) / float(n)) * (sum(1 for b in rater_b if b == c) / float(n))
+        (sum(1 for a in rater_a if a == c) / float(n))
+        * (sum(1 for b in rater_b if b == c) / float(n))
         for c in cats
     )
     if abs(1.0 - p_e) <= 1e-12:
@@ -99,7 +101,12 @@ def compute_krippendorff_alpha_nominal(ratings: Sequence[Sequence[Any | None]]) 
     d_o_num = 0.0
     for vals in unit_vals:
         m_u = len(vals)
-        disagreements = sum(1 for a_idx in range(m_u) for b_idx in range(m_u) if a_idx != b_idx and vals[a_idx] != vals[b_idx])
+        disagreements = sum(
+            1
+            for a_idx in range(m_u)
+            for b_idx in range(m_u)
+            if a_idx != b_idx and vals[a_idx] != vals[b_idx]
+        )
         d_o_num += disagreements / float(m_u - 1)
     d_o = d_o_num / float(n_total)
 
@@ -122,7 +129,13 @@ def estimate_position_bias(judgments: Sequence[PairwiseJudgment]) -> dict[str, A
     pos2_wins = sum(1 for j in judgments if j.winner not in (j.presented_first, "tie"))
     decisive = pos1_wins + pos2_wins
     if decisive == 0:
-        return {"n_judgments": n, "decisive": 0, "position_1_win_rate": 0.5, "bias_estimate": 0.0, "p_value": 1.0}
+        return {
+            "n_judgments": n,
+            "decisive": 0,
+            "position_1_win_rate": 0.5,
+            "bias_estimate": 0.0,
+            "p_value": 1.0,
+        }
 
     p_hat = pos1_wins / float(decisive)
     bias = p_hat - 0.5
@@ -132,7 +145,9 @@ def estimate_position_bias(judgments: Sequence[PairwiseJudgment]) -> dict[str, A
 
     warnings: list[str] = []
     if decisive < 20:
-        warnings.append(f"Low decisive sample size (n={decisive} < 20); position-bias test is underpowered.")
+        warnings.append(
+            f"Low decisive sample size (n={decisive} < 20); position-bias test is underpowered."
+        )
 
     return {
         "estimand": "P(judge picks position_1 | decisive) - 0.5",
@@ -181,7 +196,9 @@ def calibrate_judge_against_gold(
         edges = np.linspace(0.0, 1.0, n_bins + 1)
         ece = 0.0
         for b in range(n_bins):
-            mask = (probs >= edges[b]) & (probs <= edges[b + 1] if b == n_bins - 1 else probs < edges[b + 1])
+            mask = (probs >= edges[b]) & (
+                probs <= edges[b + 1] if b == n_bins - 1 else probs < edges[b + 1]
+            )
             if np.any(mask):
                 ece += (float(np.sum(mask)) / float(probs.size)) * abs(
                     float(np.mean(probs[mask])) - float(np.mean(labels[mask]))
@@ -194,7 +211,9 @@ def calibrate_judge_against_gold(
 
     warnings: list[str] = []
     if test_idx.size < 20:
-        warnings.append(f"Small held-out gold set (n_test={test_idx.size} < 20); calibration uncertainty is wide.")
+        warnings.append(
+            f"Small held-out gold set (n_test={test_idx.size} < 20); calibration uncertainty is wide."
+        )
 
     return {
         "n_total": int(n),

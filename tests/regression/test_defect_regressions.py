@@ -37,7 +37,9 @@ class TestRegressions(unittest.TestCase):
         recs = simulate_crossed_dataset(seed=405, n_s=2, n_i=10, n_t=2, n_r=2, n_j=2)
         _, diag = diagnose_design(recs)
         cm = EvaluationCostModel(cost_per_generation=0.04, cost_per_judge_call=0.01)
-        plan = plan_minimal_identifiability_repair(diag, cm, target_components=("si", "st", "sj", "run", "e"))
+        plan = plan_minimal_identifiability_repair(
+            diag, cm, target_components=("si", "st", "sj", "run", "e")
+        )
         self.assertEqual(plan.initially_blocked, ())
         self.assertEqual(plan.incremental_cost, 0.0)
         self.assertAlmostEqual(plan.repair_cost_ratio, 1.0, places=10)

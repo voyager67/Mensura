@@ -225,7 +225,9 @@ def allocate(
         comp_list = [c.strip() for c in components.split(",") if c.strip()] if components else None
         fit = fit_crossed_reml(recs, components=comp_list)
         cost = EvaluationCostModel(cost_per_generation=cost_gen, cost_per_judge_call=cost_judge)
-        bounds = AllocationBounds(min_i=10, max_i=max_items, step_i=10, max_t=1, max_r=3, max_j=max_judges)
+        bounds = AllocationBounds(
+            min_i=10, max_i=max_items, step_i=10, max_t=1, max_r=3, max_j=max_judges
+        )
         alloc = optimize_allocation_for_mde(fit, cost, target_mde=target_mde, bounds=bounds)
         click.echo(json.dumps(alloc.to_dict(), indent=2, sort_keys=True))
     except MensuraError as exc:
@@ -336,9 +338,7 @@ def monitor() -> None:
 @click.argument("current_json", type=click.Path(exists=True))
 @click.option("--monitor-id", default="default_monitor", type=str)
 @click.option("--min-samples", default=20, type=int)
-def monitor_check(
-    baseline_json: str, current_json: str, monitor_id: str, min_samples: int
-) -> None:
+def monitor_check(baseline_json: str, current_json: str, monitor_id: str, min_samples: int) -> None:
     """Evaluate a current monitoring window against a baseline window JSON."""
     b = json.loads(Path(baseline_json).read_text(encoding="utf-8"))
     c = json.loads(Path(current_json).read_text(encoding="utf-8"))
@@ -485,7 +485,9 @@ def human_review_summary(tasks_json: str, project_id: str) -> None:
     )
     ws.add_tasks([AnnotationTask(**t) for t in data.get("tasks", [])])
     annotators = data.get("annotators", ["ann_1", "ann_2"])
-    assignments = ws.create_balanced_assignments(annotators, overlap_per_task=min(2, len(annotators)))
+    assignments = ws.create_balanced_assignments(
+        annotators, overlap_per_task=min(2, len(annotators))
+    )
     click.echo(
         json.dumps(
             {
@@ -610,9 +612,7 @@ def slices_group() -> None:
 @click.option("--columns", required=True, type=str, help="Comma-separated metadata keys.")
 @click.option("--min-cell", default=10, type=int)
 @click.option("--multiplicity", type=click.Choice(["bh", "bonferroni"]), default="bh")
-def slices_analyze(
-    input_path: str, columns: str, min_cell: int, multiplicity: str
-) -> None:
+def slices_analyze(input_path: str, columns: str, min_cell: int, multiplicity: str) -> None:
     """Run stratified subgroup/slice analysis on ScoreRecords."""
     recs = _load_records(input_path)
     cols = [c.strip() for c in columns.split(",") if c.strip()]

@@ -74,7 +74,9 @@ def plan_minimal_identifiability_repair(
             actions.append("Collect >= 2 stochastic generation runs per (s, i, t) cell (n_r >= 2).")
         if req_j < 2:
             req_j = 2
-            actions.append("Score each generated output with >= 2 judges (n_j >= 2) to separate `run` from `e`.")
+            actions.append(
+                "Score each generated output with >= 2 judges (n_j >= 2) to separate `run` from `e`."
+            )
     if "sitj" in blocked and req_r < 2:
         req_r = 2
         actions.append("Collect >= 2 runs per cell (n_r >= 2) to separate `sitj` from `e`.")

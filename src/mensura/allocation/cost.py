@@ -19,7 +19,11 @@ class EvaluationCostModel:
     currency: str = "USD"
 
     def __post_init__(self) -> None:
-        if self.cost_per_generation < 0.0 or self.cost_per_judge_call < 0.0 or self.fixed_cost < 0.0:
+        if (
+            self.cost_per_generation < 0.0
+            or self.cost_per_judge_call < 0.0
+            or self.fixed_cost < 0.0
+        ):
             raise ValueError("All cost parameters must be non-negative.")
         if self.n_systems < 1:
             raise ValueError("n_systems must be >= 1.")

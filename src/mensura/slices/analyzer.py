@@ -9,8 +9,9 @@ Privacy & safety invariants:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 from scipy import stats
@@ -74,7 +75,9 @@ def analyze_slices(
     if not records:
         raise ValueError("Cannot run slice analysis on empty records.")
     if not slice_columns:
-        raise ValueError("Specify at least one explicitly authorized metadata column in `slice_columns`.")
+        raise ValueError(
+            "Specify at least one explicitly authorized metadata column in `slice_columns`."
+        )
 
     all_scores = np.array([float(r.score) for r in records], dtype=np.float64)
     overall_mean = float(np.mean(all_scores))
@@ -86,7 +89,7 @@ def analyze_slices(
         if any(v is None for v in vals):
             missing_count += 1
             continue
-        key = " & ".join(f"{c}={v}" for c, v in zip(slice_columns, vals))
+        key = " & ".join(f"{c}={v}" for c, v in zip(slice_columns, vals, strict=True))
         buckets.setdefault(key, []).append(float(r.score))
 
     raw_rows: list[dict[str, Any]] = []
@@ -137,7 +140,7 @@ def analyze_slices(
     else:
         adj_pvals = list(unsuppressed_pvals)
 
-    adj_map = dict(zip(unsuppressed_indices, adj_pvals))
+    adj_map = dict(zip(unsuppressed_indices, adj_pvals, strict=True))
     results: list[SliceResult] = []
     for idx, row in enumerate(raw_rows):
         results.append(
@@ -154,7 +157,11 @@ def analyze_slices(
             )
         )
 
-    valid_means = [(r.slice_key, r.mean_score) for r in results if not r.suppressed and r.mean_score is not None]
+    valid_means = [
+        (r.slice_key, r.mean_score)
+        for r in results
+        if not r.suppressed and r.mean_score is not None
+    ]
     worst_group = min(valid_means, key=lambda kv: kv[1]) if valid_means else None
 
     return {
@@ -165,7 +172,9 @@ def analyze_slices(
         "n_total_records": len(records),
         "n_missing_slice_metadata": missing_count,
         "n_suppressed_slices": sum(1 for r in results if r.suppressed),
-        "worst_group": {"slice_key": worst_group[0], "mean_score": worst_group[1]} if worst_group else None,
+        "worst_group": {"slice_key": worst_group[0], "mean_score": worst_group[1]}
+        if worst_group
+        else None,
         "slices": [r.to_dict() for r in results],
         "disclaimer": (
             "Descriptive subgroup disparities are statistical summaries of authorized metadata slices "

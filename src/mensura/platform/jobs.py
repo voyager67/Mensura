@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from enum import Enum
-from typing import Any, Callable
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any
 
 
-class JobStatus(str, Enum):
+class JobStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
@@ -28,8 +29,8 @@ class JobRecord:
     result: Any = None
     error: str | None = None
     progress_events: list[str] = field(default_factory=list)
-    created_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-    updated_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_utc: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    updated_utc: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -81,17 +82,17 @@ class JobManager:
             rec.status = JobStatus.RUNNING
             rec.attempts = attempt
             rec.progress_events.append(f"attempt_{attempt}_started")
-            rec.updated_utc = datetime.now(timezone.utc).isoformat()
+            rec.updated_utc = datetime.now(UTC).isoformat()
             try:
                 rec.result = fn()
                 rec.status = JobStatus.SUCCEEDED
                 rec.progress_events.append(f"attempt_{attempt}_succeeded")
-                rec.updated_utc = datetime.now(timezone.utc).isoformat()
+                rec.updated_utc = datetime.now(UTC).isoformat()
                 return rec
             except Exception as exc:
                 rec.error = str(exc)
                 rec.progress_events.append(f"attempt_{attempt}_failed")
-                rec.updated_utc = datetime.now(timezone.utc).isoformat()
+                rec.updated_utc = datetime.now(UTC).isoformat()
                 if attempt >= rec.max_retries:
                     rec.status = JobStatus.FAILED
         return rec
@@ -101,7 +102,7 @@ class JobManager:
         if rec.status in (JobStatus.QUEUED, JobStatus.RUNNING):
             rec.status = JobStatus.CANCELLED
             rec.progress_events.append("cancelled")
-            rec.updated_utc = datetime.now(timezone.utc).isoformat()
+            rec.updated_utc = datetime.now(UTC).isoformat()
         return rec
 
     def get(self, job_id: str) -> JobRecord:

@@ -72,7 +72,9 @@ def _load_inspect_payload(path: Path) -> tuple[dict[str, Any], list[dict[str, An
             header: dict[str, Any] = {}
             if "header.json" in names:
                 header = json.loads(zf.read("header.json").decode("utf-8"))
-            sample_files = sorted(n for n in names if n.startswith("samples/") and n.endswith(".json"))
+            sample_files = sorted(
+                n for n in names if n.startswith("samples/") and n.endswith(".json")
+            )
             samples = [json.loads(zf.read(sf).decode("utf-8")) for sf in sample_files]
             return header, samples
     raw = json.loads(path.read_text(encoding="utf-8"))

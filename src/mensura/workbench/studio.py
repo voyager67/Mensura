@@ -6,7 +6,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -50,7 +50,7 @@ class ExperimentRun:
     status: str = "queued"  # queued | running | completed | failed | cancelled
     metrics: dict[str, Any] = field(default_factory=dict)
     amendments: list[dict[str, str]] = field(default_factory=list)
-    created_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_utc: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     @property
     def fingerprint(self) -> str:
@@ -73,7 +73,7 @@ class ExperimentRun:
             {
                 "field": field_name,
                 "reason": redact_text(reason),
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "timestamp_utc": datetime.now(UTC).isoformat(),
             }
         )
 
@@ -171,7 +171,7 @@ def build_reproduction_bundle(
         "experiment": experiment.to_dict(),
         "commands": commands,
         "input_checksums": checksums,
-        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "created_utc": datetime.now(UTC).isoformat(),
     }
     (bdir / "reproduction_bundle.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
@@ -202,5 +202,7 @@ def verify_reproduction_bundle(bundle_json_path: str | Path, input_root: str | P
             continue
         actual_sha = sha256_file(target)
         if actual_sha != expected_sha:
-            errors.append(f"Checksum mismatch for {fname}: expected {expected_sha}, got {actual_sha}")
+            errors.append(
+                f"Checksum mismatch for {fname}: expected {expected_sha}, got {actual_sha}"
+            )
     return errors

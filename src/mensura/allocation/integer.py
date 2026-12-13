@@ -166,8 +166,12 @@ def certified_convex_gp_cost_lower_bound(
     v_log = np.asarray(var_log_c, dtype=np.float64)
     log_target_var = float(np.log(target_var))
 
-    lo = np.log(np.array([bounds.min_i, bounds.min_t, bounds.min_r, bounds.min_j], dtype=np.float64))
-    hi = np.log(np.array([bounds.max_i, bounds.max_t, bounds.max_r, bounds.max_j], dtype=np.float64))
+    lo = np.log(
+        np.array([bounds.min_i, bounds.min_t, bounds.min_r, bounds.min_j], dtype=np.float64)
+    )
+    hi = np.log(
+        np.array([bounds.max_i, bounds.max_t, bounds.max_r, bounds.max_j], dtype=np.float64)
+    )
 
     def f0_and_grad(u: np.ndarray) -> tuple[float, np.ndarray]:
         z = c_log + A_cost @ u
@@ -189,7 +193,7 @@ def certified_convex_gp_cost_lower_bound(
         x0=u0,
         jac=lambda u: f0_and_grad(u)[1],
         method="SLSQP",
-        bounds=list(zip(lo, hi)),
+        bounds=list(zip(lo, hi, strict=True)),
         constraints=[
             {
                 "type": "ineq",

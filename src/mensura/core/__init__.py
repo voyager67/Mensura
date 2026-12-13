@@ -13,7 +13,12 @@ from mensura.core.errors import (
     ValidationGateError,
 )
 from mensura.core.logging import get_logger, redact_text
-from mensura.core.registry import DEFAULT_REGISTRY, EvidenceStatus, FeatureRegistration, FeatureRegistry
+from mensura.core.registry import (
+    DEFAULT_REGISTRY,
+    EvidenceStatus,
+    FeatureRegistration,
+    FeatureRegistry,
+)
 
 __all__ = [
     "AdapterError",

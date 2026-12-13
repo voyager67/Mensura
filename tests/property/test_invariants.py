@@ -36,8 +36,16 @@ class TestMathematicalInvariants(unittest.TestCase):
         tr_reml = fit_crossed_reml(transformed, components=comps)
 
         for c in comps:
-            self.assertAlmostEqual(tr_mom.variance_components[c], (scale**2) * base_mom.variance_components[c], places=5)
-            self.assertAlmostEqual(tr_reml.variance_components[c], (scale**2) * base_reml.variance_components[c], places=3)
+            self.assertAlmostEqual(
+                tr_mom.variance_components[c],
+                (scale**2) * base_mom.variance_components[c],
+                places=5,
+            )
+            self.assertAlmostEqual(
+                tr_reml.variance_components[c],
+                (scale**2) * base_reml.variance_components[c],
+                places=3,
+            )
 
     def test_row_permutation_invariance(self) -> None:
         recs = simulate_crossed_dataset(seed=72, n_s=2, n_i=12, n_t=1, n_r=2, n_j=2)

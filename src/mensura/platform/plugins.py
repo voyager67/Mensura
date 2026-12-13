@@ -47,11 +47,10 @@ class PluginRegistry:
         return self._plugins[key]
 
     def list_all(self) -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
-        for cat, items in sorted(self._plugins.items()):
-            for name, desc in sorted(items.items()):
-                out.append({"category": cat, "name": name, "version": desc.version, "metadata": desc.metadata})
-        return out
+        return [
+            {"category": cat, "name": name, "version": desc.version, "metadata": desc.metadata}
+            for (cat, name), desc in sorted(self._plugins.items())
+        ]
 
     def list_category(self, category: str) -> list[PluginDescriptor]:
         return [d for (cat, _), d in self._plugins.items() if cat == category]

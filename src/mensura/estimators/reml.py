@@ -13,7 +13,7 @@ tests exercise the exact production objective and gradient implementation.
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 from scipy import linalg, optimize
@@ -35,7 +35,7 @@ def evaluate_reml_objective_and_grad(
     """Evaluate exact profiled -2 * l_REML(gamma), its analytical gradient, beta_hat, and sigma2_e."""
     n, p = X.shape
     H = np.eye(n, dtype=np.float64)
-    for g_k, K_k in zip(gamma, K_list):
+    for g_k, K_k in zip(gamma, K_list, strict=True):
         if g_k > 0.0:
             H += g_k * K_k
     try:
@@ -153,10 +153,10 @@ def fit_crossed_reml(
         converged = bool(best_res.success)
 
     vc: dict[str, float] = {
-        comp: float(g_k * sigma2_e_hat) for comp, g_k in zip(random_comps, gamma_hat)
+        comp: float(g_k * sigma2_e_hat) for comp, g_k in zip(random_comps, gamma_hat, strict=True)
     }
     vc["e"] = float(sigma2_e_hat)
-    fixed_effects = {s: float(b) for s, b in zip(structure.systems, beta_hat)}
+    fixed_effects = {s: float(b) for s, b in zip(structure.systems, beta_hat, strict=True)}
 
     warnings: list[str] = []
     boundary_comps = [c for c in random_comps if vc[c] <= 1e-9]

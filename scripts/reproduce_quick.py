@@ -114,7 +114,9 @@ def main() -> int:
         reml,
         cost_model,
         target_mde=0.50,
-        bounds=AllocationBounds(min_i=20, max_i=120, step_i=20, min_t=1, max_t=4, min_r=1, max_r=3, min_j=1, max_j=4),
+        bounds=AllocationBounds(
+            min_i=20, max_i=120, step_i=20, min_t=1, max_t=4, min_r=1, max_r=3, min_j=1, max_j=4
+        ),
     )
 
     rng_ppi = make_rng(args.seed + 2)
@@ -157,7 +159,9 @@ def main() -> int:
         "ppi_variance_reduction_ratio": ppi_res.variance_reduction_ratio,
         "manifest_file": manifest_path.name,
     }
-    (out / "quick_repro_summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8")
+    (out / "quick_repro_summary.json").write_text(
+        json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8"
+    )
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 

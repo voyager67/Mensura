@@ -93,7 +93,9 @@ class TestEdgeCasesAndSecurity(unittest.TestCase):
             fit,
             cm,
             target_mde=0.70,
-            bounds=AllocationBounds(min_i=10, max_i=120, step_i=10, min_t=1, max_t=1, min_r=1, max_r=3, min_j=1, max_j=3),
+            bounds=AllocationBounds(
+                min_i=10, max_i=120, step_i=10, min_t=1, max_t=1, min_r=1, max_r=3, min_j=1, max_j=3
+            ),
         )
         self.assertTrue(res.feasible)
         assert res.best_design is not None
@@ -101,7 +103,9 @@ class TestEdgeCasesAndSecurity(unittest.TestCase):
         self.assertIsNotNone(res.continuous_relaxation_lower_bound)
         assert res.continuous_relaxation_lower_bound is not None
         self.assertGreater(res.continuous_relaxation_lower_bound, 0.0)
-        self.assertLessEqual(res.continuous_relaxation_lower_bound, res.best_design.total_cost + 1e-6)
+        self.assertLessEqual(
+            res.continuous_relaxation_lower_bound, res.best_design.total_cost + 1e-6
+        )
 
 
 if __name__ == "__main__":

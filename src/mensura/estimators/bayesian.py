@@ -8,7 +8,8 @@ finite ELBO convergence for SVI) rather than hard-coding `converged=True`.
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 
@@ -91,7 +92,7 @@ def fit_bayesian_numpyro(
     converged = False
 
     if method == "nuts":
-        kernel = NUTS(model)
+        kernel = NUTS(model, target_accept_prob=0.95)
         mcmc = MCMC(
             kernel,
             num_warmup=num_warmup,
@@ -107,7 +108,9 @@ def fit_bayesian_numpyro(
 
         rhats = []
         esses = []
-        check_keys = [f"sd_{c}" for c in active] + (["sd_e"] if outcome_type == OutcomeType.CONTINUOUS.value else [])
+        check_keys = [f"sd_{c}" for c in active] + (
+            ["sd_e"] if outcome_type == OutcomeType.CONTINUOUS.value else []
+        )
         for k in check_keys:
             arr = np.asarray(by_chain[k])
             if num_chains >= 2:
@@ -122,12 +125,14 @@ def fit_bayesian_numpyro(
                 f"NUTS convergence check failed: max_rhat={max_rhat:.3f}, min_ess={min_ess:.1f}, divergences={divergences}."
             )
     elif method == "svi":
-        guide = autoguide.AutoNormal(model)
-        svi = SVI(model, guide, numpyro.optim.Adam(1e-2), loss=Trace_ELBO())
+        guide = autoguide.AutoMultivariateNormal(model, init_loc_fn=autoguide.init_to_median)
+        svi = SVI(model, guide, numpyro.optim.ClippedAdam(1e-2), loss=Trace_ELBO(num_particles=4))
         svi_res = svi.run(rng_key, svi_steps, progress_bar=False)
         losses = np.asarray(svi_res.losses, dtype=np.float64)
         finite_losses = bool(np.all(np.isfinite(losses)))
-        converged = bool(finite_losses and losses.size >= 20 and np.mean(losses[-10:]) <= np.mean(losses[:10]))
+        converged = bool(
+            finite_losses and losses.size >= 20 and np.mean(losses[-10:]) <= np.mean(losses[:10])
+        )
         if not converged:
             warnings.append("SVI ELBO did not decrease finitely across optimization steps.")
         samples = guide.sample_posterior(
@@ -151,7 +156,7 @@ def fit_bayesian_numpyro(
         scale="identity" if outcome_type == OutcomeType.CONTINUOUS.value else "logit",
         n_obs=structure.n_obs,
         converged=converged,
-        fixed_effects={s: float(b) for s, b in zip(structure.systems, beta_mean)},
+        fixed_effects={s: float(b) for s, b in zip(structure.systems, beta_mean, strict=True)},
         variance_components=vc,
         raw_unconstrained_variance_components=None,
         log_likelihood=None,

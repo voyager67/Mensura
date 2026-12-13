@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 import numpy as np
@@ -27,7 +27,7 @@ ALLOWED_MIME_TYPES: dict[str, frozenset[str]] = {
 MAX_MEDIA_BYTES = 25 * 1024 * 1024  # 25 MiB cap
 
 
-class Modality(str, Enum):
+class Modality(StrEnum):
     IMAGE = "image"
     AUDIO = "audio"
     VIDEO = "video"
@@ -154,9 +154,13 @@ def score_word_error_rate(reference: str, hypothesis: str) -> float:
     return float(dp[len(ref), len(hyp)] / float(len(ref)))
 
 
-def score_temporal_iou(pred_interval: tuple[float, float], true_interval: tuple[float, float]) -> float:
+def score_temporal_iou(
+    pred_interval: tuple[float, float], true_interval: tuple[float, float]
+) -> float:
     """Compute 1D temporal Intersection-over-Union for video event localization."""
-    inter = max(0.0, min(pred_interval[1], true_interval[1]) - max(pred_interval[0], true_interval[0]))
+    inter = max(
+        0.0, min(pred_interval[1], true_interval[1]) - max(pred_interval[0], true_interval[0])
+    )
     union = max(pred_interval[1], true_interval[1]) - min(pred_interval[0], true_interval[0])
     return float(inter / union) if union > 0.0 else 0.0
 

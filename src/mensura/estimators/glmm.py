@@ -14,7 +14,7 @@ Status: EXPERIMENTAL until externally cross-checked against R `lme4::glmer()`.
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 from scipy import linalg, optimize, special
@@ -87,7 +87,7 @@ def fit_binary_glmm(
 
         # Reparameterize u = diag(sd) * b, b ~ N(0, I_q) for numerical stability near sd -> 0
         sd_vec = np.empty(q_total, dtype=np.float64)
-        for sl, sd_k in zip(slices, sds):
+        for sl, sd_k in zip(slices, sds, strict=True):
             sd_vec[sl] = sd_k
         Z_scaled = Z_all * sd_vec[None, :]
 
@@ -147,13 +147,11 @@ def fit_binary_glmm(
     sd_hat = np.exp(res.x[p:]) if active else np.array([], dtype=np.float64)
     vc_latent: dict[str, float] = {
         comp: (0.0 if sd < 1e-3 else float(sd * sd))
-        for comp, sd in zip(active, sd_hat)
+        for comp, sd in zip(active, sd_hat, strict=True)
     }
     total_re_var = float(sum(vc_latent.values()))
-    fixed_logit = {s: float(b) for s, b in zip(structure.systems, beta_hat)}
-    marginal_means = {
-        s: marginalize_logit_mean(b, total_re_var) for s, b in fixed_logit.items()
-    }
+    fixed_logit = {s: float(b) for s, b in zip(structure.systems, beta_hat, strict=True)}
+    marginal_means = {s: marginalize_logit_mean(b, total_re_var) for s, b in fixed_logit.items()}
 
     warnings = [
         "Binary GLMM Laplace backend is EXPERIMENTAL pending external cross-check against R lme4::glmer().",

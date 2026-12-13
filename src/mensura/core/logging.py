@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 _SECRET_PATTERN = re.compile(
@@ -41,7 +41,7 @@ class JsonLogFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "run_id": getattr(record, "run_id", self.run_id),
@@ -55,7 +55,9 @@ class JsonLogFormatter(logging.Formatter):
         return json.dumps(payload, sort_keys=True)
 
 
-def get_logger(name: str = "mensura", *, run_id: str | None = None, level: int = logging.INFO) -> logging.Logger:
+def get_logger(
+    name: str = "mensura", *, run_id: str | None = None, level: int = logging.INFO
+) -> logging.Logger:
     """Return a logger configured with structured JSON formatting."""
     effective_run_id = run_id or uuid.uuid4().hex[:12]
     logger = logging.getLogger(name)

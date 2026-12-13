@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import platform
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pydantic
@@ -29,7 +29,7 @@ def main() -> int:
     pyd_major = int(pydantic.__version__.split(".")[0])
 
     report = {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "timestamp_utc": datetime.now(UTC).isoformat(),
         "python": platform.python_version(),
         "pydantic_version": pydantic.__version__,
         "pydantic_v2_tested": pyd_major >= 2 and pytest_ok,

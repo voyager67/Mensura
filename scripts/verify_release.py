@@ -21,7 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -148,10 +148,20 @@ def _validate_r_evidence(path: Path) -> tuple[str, bool, str]:
             and int(data.get("n_balanced_continuous_seeds", 0)) >= 20
             and int(data.get("n_unbalanced_continuous_seeds", 0)) >= 5
         )
-        bin_ok = bool(data.get("binary_passed_tol_5e_2")) and int(data.get("n_binary_seeds", 0)) >= 5
+        bin_ok = (
+            bool(data.get("binary_passed_tol_5e_2")) and int(data.get("n_binary_seeds", 0)) >= 5
+        )
         if cont_ok and bin_ok:
-            return "EXTERNAL_PASSED", True, "R lme4::lmer() (balanced+unbalanced) and lme4::glmer() cross-validation passed."
-        return "INTERNAL_FAILED", False, f"R validation failed criteria: continuous_ok={cont_ok}, binary_ok={bin_ok}."
+            return (
+                "EXTERNAL_PASSED",
+                True,
+                "R lme4::lmer() (balanced+unbalanced) and lme4::glmer() cross-validation passed.",
+            )
+        return (
+            "INTERNAL_FAILED",
+            False,
+            f"R validation failed criteria: continuous_ok={cont_ok}, binary_ok={bin_ok}.",
+        )
     except Exception as exc:
         return "INTERNAL_FAILED", False, f"Invalid R validation JSON: {exc}"
 
@@ -192,7 +202,11 @@ def _validate_bayesian_evidence(path: Path) -> tuple[str, bool, str]:
             "ppc_var_in_[0.05,0.95]": 0.05 <= ppc_v <= 0.95,
         }
         if all(checks.values()):
-            return "EXTERNAL_PASSED", True, "NumPyro NUTS & SVI SBC, PPC, R-hat, ESS, and zero-divergence criteria passed."
+            return (
+                "EXTERNAL_PASSED",
+                True,
+                "NumPyro NUTS & SVI SBC, PPC, R-hat, ESS, and zero-divergence criteria passed.",
+            )
         failed = [k for k, v in checks.items() if not v]
         return "INTERNAL_FAILED", False, f"NumPyro SBC failed criteria: {failed}"
     except Exception as exc:
@@ -217,7 +231,11 @@ def _validate_lint_typecheck_evidence(path: Path) -> tuple[str, bool, str]:
             and bool(data.get("pydantic_v2_tested"))
         )
         if ok:
-            return "EXTERNAL_PASSED", True, "Ruff, mypy, pytest, and Pydantic v2 runtime verification passed."
+            return (
+                "EXTERNAL_PASSED",
+                True,
+                "Ruff, mypy, pytest, and Pydantic v2 runtime verification passed.",
+            )
         return "INTERNAL_FAILED", False, f"Lint/typecheck evidence incomplete: {data}"
     except Exception as exc:
         return "INTERNAL_FAILED", False, f"Invalid lint/typecheck JSON: {exc}"
@@ -226,8 +244,16 @@ def _validate_lint_typecheck_evidence(path: Path) -> tuple[str, bool, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="MENSURA Release Verifier (v0.2.0rc2)")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--core", action="store_true", help="Verify internal RC gates only (never certifies external validation).")
-    mode.add_argument("--final-release", action="store_true", help="Require ALL internal + external gates for final stable release.")
+    mode.add_argument(
+        "--core",
+        action="store_true",
+        help="Verify internal RC gates only (never certifies external validation).",
+    )
+    mode.add_argument(
+        "--final-release",
+        action="store_true",
+        help="Require ALL internal + external gates for final stable release.",
+    )
     args = parser.parse_args()
     is_core_mode = bool(args.core)
 
@@ -245,7 +271,17 @@ def main() -> int:
         text=True,
     )
     api_proc = subprocess.run(
-        [sys.executable, "-m", "unittest", "discover", "-s", "tests/integration", "-p", "test_m7_api_*.py", "-v"],
+        [
+            sys.executable,
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests/integration",
+            "-p",
+            "test_m7_api_*.py",
+            "-v",
+        ],
         cwd=str(REPO_ROOT),
         env=env,
         capture_output=True,
@@ -263,9 +299,15 @@ def main() -> int:
     n_tests_executed = _parse_unittest_count(test_proc.stderr)
     n_e2e_executed = _parse_unittest_count(e2e_proc.stderr)
 
-    r_status, r_ok, r_reason = _validate_r_evidence(REPO_ROOT / "docs" / "release_audit" / "r_lme4_validation.json")
-    sbc_status, sbc_ok, sbc_reason = _validate_bayesian_evidence(REPO_ROOT / "docs" / "release_audit" / "numpyro_sbc_validation.json")
-    lint_status, lint_ok, lint_reason = _validate_lint_typecheck_evidence(REPO_ROOT / "docs" / "release_audit" / "lint_typecheck_report.json")
+    r_status, r_ok, r_reason = _validate_r_evidence(
+        REPO_ROOT / "docs" / "release_audit" / "r_lme4_validation.json"
+    )
+    sbc_status, sbc_ok, sbc_reason = _validate_bayesian_evidence(
+        REPO_ROOT / "docs" / "release_audit" / "numpyro_sbc_validation.json"
+    )
+    lint_status, lint_ok, lint_reason = _validate_lint_typecheck_evidence(
+        REPO_ROOT / "docs" / "release_audit" / "lint_typecheck_report.json"
+    )
 
     dist_dir = REPO_ROOT / "dist"
     has_wheel = dist_dir.exists() and any(dist_dir.glob(f"mensura-{version}-*.whl"))
@@ -277,7 +319,13 @@ def main() -> int:
     e2e_expansion_ok = e2e_proc.returncode == 0
     files_clean_ok = (not missing) and (not todo_hits)
 
-    internal_rc_ready = internal_tests_ok and api_dashboard_ok and e2e_expansion_ok and files_clean_ok and package_ready
+    internal_rc_ready = (
+        internal_tests_ok
+        and api_dashboard_ok
+        and e2e_expansion_ok
+        and files_clean_ok
+        and package_ready
+    )
     final_stable_ready = internal_rc_ready and r_ok and sbc_ok and lint_ok
 
     gates: dict[str, dict[str, Any]] = {
@@ -287,32 +335,42 @@ def main() -> int:
             "test_modules": n_test_modules,
             "tests_executed": n_tests_executed,
             "evidence": "tests/",
-            "detail": f"Executed {n_tests_executed} tests across {n_test_modules} modules." if internal_tests_ok else "Test suite failed.",
+            "detail": f"Executed {n_tests_executed} tests across {n_test_modules} modules."
+            if internal_tests_ok
+            else "Test suite failed.",
         },
         "internal_api_dashboard": {
             "status": "INTERNAL_PASSED" if api_dashboard_ok else "INTERNAL_FAILED",
             "passed": api_dashboard_ok,
             "evidence": "tests/integration/test_m7_api_dashboard.py",
-            "detail": "FastAPI & dashboard contract/security tests passed." if api_dashboard_ok else "API tests failed.",
+            "detail": "FastAPI & dashboard contract/security tests passed."
+            if api_dashboard_ok
+            else "API tests failed.",
         },
         "internal_b1_b12_e2e_security_persistence": {
             "status": "INTERNAL_PASSED" if e2e_expansion_ok else "INTERNAL_FAILED",
             "passed": e2e_expansion_ok,
             "tests_executed": n_e2e_executed,
             "evidence": "tests/e2e/test_golden_scenarios.py",
-            "detail": f"All {n_e2e_executed} Golden E2E, Bearer Auth RBAC, sandbox & durable SQLite persistence tests passed." if e2e_expansion_ok else "E2E expansion tests failed.",
+            "detail": f"All {n_e2e_executed} Golden E2E, Bearer Auth RBAC, sandbox & durable SQLite persistence tests passed."
+            if e2e_expansion_ok
+            else "E2E expansion tests failed.",
         },
         "internal_required_files_and_clean_modules": {
             "status": "INTERNAL_PASSED" if files_clean_ok else "INTERNAL_FAILED",
             "passed": files_clean_ok,
             "evidence": "src/mensura/ & docs/",
-            "detail": "All M1-M8 + B1-B12 modules & release docs present with zero TODO/FIXME markers." if files_clean_ok else f"missing={missing}, todos={todo_hits}",
+            "detail": "All M1-M8 + B1-B12 modules & release docs present with zero TODO/FIXME markers."
+            if files_clean_ok
+            else f"missing={missing}, todos={todo_hits}",
         },
         "internal_package_wheel_sdist": {
             "status": "INTERNAL_PASSED" if package_ready else "INTERNAL_FAILED",
             "passed": package_ready,
             "evidence": "dist/",
-            "detail": f"Wheel and sdist for {version} present in dist/." if package_ready else f"Build wheel/sdist for {version} first.",
+            "detail": f"Wheel and sdist for {version} present in dist/."
+            if package_ready
+            else f"Build wheel/sdist for {version} first.",
         },
         "external_lint_typecheck_pydantic_v2": {
             "status": lint_status,
@@ -337,7 +395,7 @@ def main() -> int:
     report = {
         "version": version,
         "mode": "core" if is_core_mode else "final-release",
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "timestamp_utc": datetime.now(UTC).isoformat(),
         "environment": {
             "python": platform.python_version(),
             "platform": platform.platform(),

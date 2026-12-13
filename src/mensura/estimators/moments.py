@@ -16,7 +16,7 @@ Unbalanced designs and non-continuous outcomes are strictly rejected.
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -32,22 +32,22 @@ from mensura.schema.records import OutcomeType, ScoreRecord
 #   - projector_ops: tuple of 5 ops in {"I", "C", "J"} defining orthogonal subspace Q_k
 #   - cov_ops: tuple of 5 ops in {"I", "1"} where "I" means axis is in Z_m's key and "1" means shared
 _COMPONENT_TENSOR_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "i":    (("J", "C", "J", "J", "J"), ("1", "I", "1", "1", "1")),
-    "t":    (("J", "J", "C", "J", "J"), ("1", "1", "I", "1", "1")),
-    "j":    (("J", "J", "J", "J", "C"), ("1", "1", "1", "1", "I")),
-    "si":   (("C", "C", "J", "J", "J"), ("I", "I", "1", "1", "1")),
-    "st":   (("C", "J", "C", "J", "J"), ("I", "1", "I", "1", "1")),
-    "sj":   (("C", "J", "J", "J", "C"), ("I", "1", "1", "1", "I")),
-    "it":   (("J", "C", "C", "J", "J"), ("1", "I", "I", "1", "1")),
-    "ij":   (("J", "C", "J", "J", "C"), ("1", "I", "1", "1", "I")),
-    "tj":   (("J", "J", "C", "J", "C"), ("1", "1", "I", "1", "I")),
-    "sit":  (("C", "C", "C", "J", "J"), ("I", "I", "I", "1", "1")),
-    "sij":  (("C", "C", "J", "J", "C"), ("I", "I", "1", "1", "I")),
-    "stj":  (("C", "J", "C", "J", "C"), ("I", "1", "I", "1", "I")),
-    "itj":  (("J", "C", "C", "J", "C"), ("1", "I", "I", "1", "I")),
+    "i": (("J", "C", "J", "J", "J"), ("1", "I", "1", "1", "1")),
+    "t": (("J", "J", "C", "J", "J"), ("1", "1", "I", "1", "1")),
+    "j": (("J", "J", "J", "J", "C"), ("1", "1", "1", "1", "I")),
+    "si": (("C", "C", "J", "J", "J"), ("I", "I", "1", "1", "1")),
+    "st": (("C", "J", "C", "J", "J"), ("I", "1", "I", "1", "1")),
+    "sj": (("C", "J", "J", "J", "C"), ("I", "1", "1", "1", "I")),
+    "it": (("J", "C", "C", "J", "J"), ("1", "I", "I", "1", "1")),
+    "ij": (("J", "C", "J", "J", "C"), ("1", "I", "1", "1", "I")),
+    "tj": (("J", "J", "C", "J", "C"), ("1", "1", "I", "1", "I")),
+    "sit": (("C", "C", "C", "J", "J"), ("I", "I", "I", "1", "1")),
+    "sij": (("C", "C", "J", "J", "C"), ("I", "I", "1", "1", "I")),
+    "stj": (("C", "J", "C", "J", "C"), ("I", "1", "I", "1", "I")),
+    "itj": (("J", "C", "C", "J", "C"), ("1", "I", "I", "1", "I")),
     "sitj": (("C", "C", "C", "J", "C"), ("I", "I", "I", "1", "I")),
-    "run":  (("I", "I", "I", "C", "J"), ("I", "I", "I", "I", "1")),
-    "e":    (("I", "I", "I", "C", "C"), ("I", "I", "I", "I", "I")),
+    "run": (("I", "I", "I", "C", "J"), ("I", "I", "I", "I", "1")),
+    "e": (("I", "I", "I", "C", "C"), ("I", "I", "I", "I", "I")),
 }
 
 _FIXED_PROJ_OPS: tuple[str, ...] = ("I", "J", "J", "J", "J")
@@ -92,7 +92,7 @@ def _kronecker_trace(
     cov_ops: tuple[str, ...],
 ) -> float:
     tr_val = 1.0
-    for d, pop, cop in zip(dims, proj_ops, cov_ops):
+    for d, pop, cop in zip(dims, proj_ops, cov_ops, strict=True):
         tr_val *= _axis_trace(d, pop, cop)
     return tr_val
 
@@ -161,7 +161,7 @@ def compute_balanced_ems_matrix(
     for ck in non_e:
         p_ops = _COMPONENT_TENSOR_SPECS[ck][0]
         df_k = 1
-        for d, op in zip(dims, p_ops):
+        for d, op in zip(dims, p_ops, strict=True):
             df_k *= _axis_df(d, op)
         if df_k <= 0:
             raise EstimationError(
@@ -251,8 +251,8 @@ def fit_balanced_mom(
     ms_vec = np.array([ss_map[c] / float(dfs[c]) for c in active], dtype=np.float64)
 
     raw_sigma2 = np.linalg.solve(A, ms_vec)
-    raw_dict = {comp: float(val) for comp, val in zip(active, raw_sigma2)}
-    trunc_dict = {comp: float(max(0.0, val)) for comp, val in zip(active, raw_sigma2)}
+    raw_dict = {comp: float(val) for comp, val in zip(active, raw_sigma2, strict=True)}
+    trunc_dict = {comp: float(max(0.0, val)) for comp, val in zip(active, raw_sigma2, strict=True)}
 
     warnings: list[str] = []
     neg_comps = [c for c, v in raw_dict.items() if v < 0.0]
@@ -263,7 +263,7 @@ def fit_balanced_mom(
         )
 
     sys_means = np.mean(tensor, axis=(1, 2, 3, 4))
-    fixed_effects = {s: float(val) for s, val in zip(structure.systems, sys_means)}
+    fixed_effects = {s: float(val) for s, val in zip(structure.systems, sys_means, strict=True)}
 
     return EstimationResult(
         backend_name="balanced_mom",

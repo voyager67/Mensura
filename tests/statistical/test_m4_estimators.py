@@ -18,7 +18,11 @@ import numpy as np
 from scipy import special
 
 from mensura.core.config import make_rng
-from mensura.core.errors import DesignIdentifiabilityError, FeatureUnavailableError, ValidationGateError
+from mensura.core.errors import (
+    DesignIdentifiabilityError,
+    FeatureUnavailableError,
+    ValidationGateError,
+)
 from mensura.core.registry import EvidenceStatus
 from mensura.estimators import (
     fit_balanced_mom,

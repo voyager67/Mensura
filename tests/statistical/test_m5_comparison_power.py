@@ -50,15 +50,33 @@ class TestM5ComparisonAndPower(unittest.TestCase):
             # Main effects (i, t, j, it, ij, tj, itj) cancel identically in paired contrast!
             # Only the 9 system-specific/nested/residual components contribute:
             d = 0.0
-            d += np.mean(rng.normal(0, np.sqrt(true_vc["si"]), size=n_i)) - np.mean(rng.normal(0, np.sqrt(true_vc["si"]), size=n_i))
-            d += np.mean(rng.normal(0, np.sqrt(true_vc["st"]), size=n_t)) - np.mean(rng.normal(0, np.sqrt(true_vc["st"]), size=n_t))
-            d += np.mean(rng.normal(0, np.sqrt(true_vc["sj"]), size=n_j)) - np.mean(rng.normal(0, np.sqrt(true_vc["sj"]), size=n_j))
-            d += np.mean(rng.normal(0, np.sqrt(true_vc["sit"]), size=(n_i, n_t))) - np.mean(rng.normal(0, np.sqrt(true_vc["sit"]), size=(n_i, n_t)))
-            d += np.mean(rng.normal(0, np.sqrt(true_vc["sij"]), size=(n_i, n_j))) - np.mean(rng.normal(0, np.sqrt(true_vc["sij"]), size=(n_i, n_j)))
-            d += np.mean(rng.normal(0, np.sqrt(true_vc["stj"]), size=(n_t, n_j))) - np.mean(rng.normal(0, np.sqrt(true_vc["stj"]), size=(n_t, n_j)))
-            d += np.mean(rng.normal(0, np.sqrt(true_vc["sitj"]), size=(n_i, n_t, n_j))) - np.mean(rng.normal(0, np.sqrt(true_vc["sitj"]), size=(n_i, n_t, n_j)))
-            d += np.mean(rng.normal(0, np.sqrt(true_vc["run"]), size=(n_i, n_t, n_r))) - np.mean(rng.normal(0, np.sqrt(true_vc["run"]), size=(n_i, n_t, n_r)))
-            d += np.mean(rng.normal(0, np.sqrt(true_vc["e"]), size=(n_i, n_t, n_r, n_j))) - np.mean(rng.normal(0, np.sqrt(true_vc["e"]), size=(n_i, n_t, n_r, n_j)))
+            d += np.mean(rng.normal(0, np.sqrt(true_vc["si"]), size=n_i)) - np.mean(
+                rng.normal(0, np.sqrt(true_vc["si"]), size=n_i)
+            )
+            d += np.mean(rng.normal(0, np.sqrt(true_vc["st"]), size=n_t)) - np.mean(
+                rng.normal(0, np.sqrt(true_vc["st"]), size=n_t)
+            )
+            d += np.mean(rng.normal(0, np.sqrt(true_vc["sj"]), size=n_j)) - np.mean(
+                rng.normal(0, np.sqrt(true_vc["sj"]), size=n_j)
+            )
+            d += np.mean(rng.normal(0, np.sqrt(true_vc["sit"]), size=(n_i, n_t))) - np.mean(
+                rng.normal(0, np.sqrt(true_vc["sit"]), size=(n_i, n_t))
+            )
+            d += np.mean(rng.normal(0, np.sqrt(true_vc["sij"]), size=(n_i, n_j))) - np.mean(
+                rng.normal(0, np.sqrt(true_vc["sij"]), size=(n_i, n_j))
+            )
+            d += np.mean(rng.normal(0, np.sqrt(true_vc["stj"]), size=(n_t, n_j))) - np.mean(
+                rng.normal(0, np.sqrt(true_vc["stj"]), size=(n_t, n_j))
+            )
+            d += np.mean(rng.normal(0, np.sqrt(true_vc["sitj"]), size=(n_i, n_t, n_j))) - np.mean(
+                rng.normal(0, np.sqrt(true_vc["sitj"]), size=(n_i, n_t, n_j))
+            )
+            d += np.mean(rng.normal(0, np.sqrt(true_vc["run"]), size=(n_i, n_t, n_r))) - np.mean(
+                rng.normal(0, np.sqrt(true_vc["run"]), size=(n_i, n_t, n_r))
+            )
+            d += np.mean(rng.normal(0, np.sqrt(true_vc["e"]), size=(n_i, n_t, n_r, n_j))) - np.mean(
+                rng.normal(0, np.sqrt(true_vc["e"]), size=(n_i, n_t, n_r, n_j))
+            )
             deltas[k] = d
 
         mc_var = float(np.var(deltas, ddof=1))
@@ -107,7 +125,11 @@ class TestM5ComparisonAndPower(unittest.TestCase):
         self.assertIsNotNone(corr)
 
         g_phi = compute_g_and_phi_coefficients(
-            system_effect_var=0.25, variance_components=fit.variance_components, n_i=20, n_r=2, n_j=2
+            system_effect_var=0.25,
+            variance_components=fit.variance_components,
+            n_i=20,
+            n_r=2,
+            n_j=2,
         )
         self.assertGreater(g_phi["g_coefficient"], g_phi["phi_coefficient"])
 

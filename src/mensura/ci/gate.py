@@ -11,9 +11,10 @@ Machine-readable exit codes:
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 from scipy import stats
@@ -73,7 +74,11 @@ def evaluate_ci_gate(
     output_dir: str | Path | None = None,
 ) -> EvalCIGateResult:
     """Evaluate paired baseline vs. candidate records against predeclared CI statistical gate."""
-    if config.non_inferiority_margin < 0 or not (0.0 < config.alpha < 1.0) or config.min_paired_items < 2:
+    if (
+        config.non_inferiority_margin < 0
+        or not (0.0 < config.alpha < 1.0)
+        or config.min_paired_items < 2
+    ):
         return EvalCIGateResult(
             decision="INVALID_CONFIG",
             exit_code=EXIT_INVALID_CONFIG,
@@ -131,7 +136,9 @@ def evaluate_ci_gate(
 
         # Gate logic:
         # 1. Fail if upper CI bound is strictly below -margin OR statistically significant regression > margin
-        if ci_hi < -config.non_inferiority_margin or (delta_hat < -config.non_inferiority_margin and p_val < config.alpha):
+        if ci_hi < -config.non_inferiority_margin or (
+            delta_hat < -config.non_inferiority_margin and p_val < config.alpha
+        ):
             res = EvalCIGateResult(
                 decision="FAIL_REGRESSION",
                 exit_code=EXIT_FAIL_REGRESSION,
@@ -158,7 +165,12 @@ def evaluate_ci_gate(
             )
         # 3. Otherwise underpowered / inconclusive
         else:
-            pw = summarize_power(se_safe, alpha=config.alpha, power_target=config.power_target, delta=config.non_inferiority_margin)
+            pw = summarize_power(
+                se_safe,
+                alpha=config.alpha,
+                power_target=config.power_target,
+                delta=config.non_inferiority_margin,
+            )
             res = EvalCIGateResult(
                 decision="INCONCLUSIVE",
                 exit_code=EXIT_INCONCLUSIVE,
@@ -177,7 +189,9 @@ def evaluate_ci_gate(
     if output_dir is not None:
         out = Path(output_dir)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "evalci_gate.json").write_text(json.dumps(res.to_dict(), indent=2, sort_keys=True), encoding="utf-8")
+        (out / "evalci_gate.json").write_text(
+            json.dumps(res.to_dict(), indent=2, sort_keys=True), encoding="utf-8"
+        )
         pr_md = (
             f"### MENSURA EvalCI Gate: `{res.decision}` (exit `{res.exit_code}`)\n\n"
             f"- **Primary Metric:** `{config.primary_metric}` (paired items: `{res.n_paired_items}`)\n"

@@ -5,8 +5,9 @@ from __future__ import annotations
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -111,7 +112,8 @@ def evaluate_trajectory(traj: AgentTrajectory) -> TrajectoryEvaluation:
     n_tools = len(tool_calls)
     expected_tools = [tc for tc in tool_calls if tc.expected_tool is not None]
     tool_sel_acc = (
-        sum(1 for tc in expected_tools if tc.tool_name == tc.expected_tool) / float(len(expected_tools))
+        sum(1 for tc in expected_tools if tc.tool_name == tc.expected_tool)
+        / float(len(expected_tools))
         if expected_tools
         else None
     )
@@ -120,9 +122,7 @@ def evaluate_trajectory(traj: AgentTrajectory) -> TrajectoryEvaluation:
     )
     failed_tools = [tc for tc in tool_calls if not tc.succeeded]
     recovered_steps = sum(1 for s in traj.steps if s.recovered_from_error)
-    recovery_rate = (
-        min(1.0, recovered_steps / float(len(failed_tools))) if failed_tools else None
-    )
+    recovery_rate = min(1.0, recovered_steps / float(len(failed_tools))) if failed_tools else None
     constraint_compliant = not any(s.constraint_violated for s in traj.steps)
 
     failures: list[str] = []
@@ -207,7 +207,11 @@ def compare_agent_runs(
         }
 
     diffs = np.array(
-        [(1.0 if map_a[tid].task_completed else 0.0) - (1.0 if map_b[tid].task_completed else 0.0) for tid in shared],
+        [
+            (1.0 if map_a[tid].task_completed else 0.0)
+            - (1.0 if map_b[tid].task_completed else 0.0)
+            for tid in shared
+        ],
         dtype=np.float64,
     )
     return {
@@ -242,7 +246,7 @@ def run_sandboxed_agent_fixture(
         )
 
     preexec = None
-    try:
+    if sys.platform != "win32":
         import resource
 
         def _apply_limits() -> None:
@@ -251,8 +255,6 @@ def run_sandboxed_agent_fixture(
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
         preexec = _apply_limits
-    except ImportError:
-        preexec = None
 
     with tempfile.TemporaryDirectory() as tmp_cwd:
         try:
@@ -278,7 +280,9 @@ def run_sandboxed_agent_fixture(
             return {
                 "returncode": -1,
                 "timed_out": True,
-                "stdout": redact_text((exc.stdout or "").strip() if isinstance(exc.stdout, str) else ""),
+                "stdout": redact_text(
+                    (exc.stdout or "").strip() if isinstance(exc.stdout, str) else ""
+                ),
                 "stderr": f"Execution timed out after {timeout_seconds}s.",
                 "sandbox_isolated_env": True,
                 "isolation_level": "trusted_fixture_rlimit_subprocess",

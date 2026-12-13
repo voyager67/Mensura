@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 import numpy as np
 
@@ -36,7 +36,9 @@ def compute_paired_win_rate(
     by_item: dict[str, dict[str, list[float]]] = {}
     for rec in records:
         if rec.system_id in (system_a, system_b):
-            by_item.setdefault(rec.item_id, {}).setdefault(rec.system_id, []).append(float(rec.score))
+            by_item.setdefault(rec.item_id, {}).setdefault(rec.system_id, []).append(
+                float(rec.score)
+            )
 
     diffs: list[float] = []
     for item_map in by_item.values():

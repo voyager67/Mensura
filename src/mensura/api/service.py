@@ -18,7 +18,9 @@ import json
 import os
 import tempfile
 import uuid
-from datetime import datetime, timezone
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -208,51 +210,76 @@ def create_app(
     mode: str | None = None,
 ) -> FastAPI:
     """Create a configured, durable, authenticated MENSURA FastAPI application."""
-    app = FastAPI(
-        title="MENSURA Evaluation Measurement & Platform API",
-        version=__version__,
-        description="Measurement-theoretic evaluation infrastructure API & multi-view research dashboard.",
-    )
-
     resolved_db = db_path if db_path is not None else os.environ.get("MENSURA_DB_PATH", ":memory:")
     store = MetadataStore(db_path=resolved_db)
     store.migrate_up()
     if store._conn.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0] == 0:
         store.create_workspace("Default Research Workspace", "system")
 
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            store.close()
+
+    app = FastAPI(
+        title="MENSURA Evaluation Measurement & Platform API",
+        version=__version__,
+        description="Measurement-theoretic evaluation infrastructure API & multi-view research dashboard.",
+        lifespan=_lifespan,
+    )
+    app.state.store = store
+
     auth = auth_provider if auth_provider is not None else TokenAuthProvider.from_env(mode=mode)
 
     @app.exception_handler(AuthenticationErrorMensura)
     async def _auth_err(_request: Request, exc: AuthenticationErrorMensura) -> JSONResponse:
-        return JSONResponse(status_code=401, content={"detail": redact_text(exc.format_user_message())})
+        return JSONResponse(
+            status_code=401, content={"detail": redact_text(exc.format_user_message())}
+        )
 
     @app.exception_handler(PermissionErrorMensura)
     async def _perm_err(_request: Request, exc: PermissionErrorMensura) -> JSONResponse:
-        return JSONResponse(status_code=403, content={"detail": redact_text(exc.format_user_message())})
+        return JSONResponse(
+            status_code=403, content={"detail": redact_text(exc.format_user_message())}
+        )
 
     @app.exception_handler(FeatureUnavailableError)
     async def _unavail_err(_request: Request, exc: FeatureUnavailableError) -> JSONResponse:
-        return JSONResponse(status_code=501, content={"detail": redact_text(exc.format_user_message())})
+        return JSONResponse(
+            status_code=501, content={"detail": redact_text(exc.format_user_message())}
+        )
 
     @app.exception_handler(DesignIdentifiabilityError)
     async def _design_err(_request: Request, exc: DesignIdentifiabilityError) -> JSONResponse:
-        return JSONResponse(status_code=422, content={"detail": redact_text(exc.format_user_message())})
+        return JSONResponse(
+            status_code=422, content={"detail": redact_text(exc.format_user_message())}
+        )
 
     @app.exception_handler(ValidationGateError)
     async def _gate_err(_request: Request, exc: ValidationGateError) -> JSONResponse:
-        return JSONResponse(status_code=422, content={"detail": redact_text(exc.format_user_message())})
+        return JSONResponse(
+            status_code=422, content={"detail": redact_text(exc.format_user_message())}
+        )
 
     @app.exception_handler(MensuraError)
     async def _mensura_err(_request: Request, exc: MensuraError) -> JSONResponse:
-        return JSONResponse(status_code=400, content={"detail": redact_text(exc.format_user_message())})
+        return JSONResponse(
+            status_code=400, content={"detail": redact_text(exc.format_user_message())}
+        )
 
     @app.exception_handler(json.JSONDecodeError)
     async def _json_err(_request: Request, exc: json.JSONDecodeError) -> JSONResponse:
-        return JSONResponse(status_code=400, content={"detail": redact_text(f"Invalid JSON payload: {exc}")})
+        return JSONResponse(
+            status_code=400, content={"detail": redact_text(f"Invalid JSON payload: {exc}")}
+        )
 
     @app.exception_handler(KeyError)
     async def _key_err(_request: Request, exc: KeyError) -> JSONResponse:
-        return JSONResponse(status_code=400, content={"detail": redact_text(f"Missing required field: {exc}")})
+        return JSONResponse(
+            status_code=400, content={"detail": redact_text(f"Missing required field: {exc}")}
+        )
 
     @app.exception_handler(ValueError)
     async def _val_err(_request: Request, exc: ValueError) -> JSONResponse:
@@ -262,7 +289,9 @@ def create_app(
     async def _type_err(_request: Request, exc: TypeError) -> JSONResponse:
         return JSONResponse(status_code=400, content={"detail": redact_text(str(exc))})
 
-    def _authorize(request: Request, permission: str, resource_type: str, resource_id: str = "*") -> Actor:
+    def _authorize(
+        request: Request, permission: str, resource_type: str, resource_id: str = "*"
+    ) -> Actor:
         actor = auth.authenticate(
             request.headers.get("Authorization"),
             audit_store=store,
@@ -535,7 +564,7 @@ def create_app(
             {
                 "experiment_id": exp_id,
                 "dataset_id": dataset_id,
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "timestamp_utc": datetime.now(UTC).isoformat(),
                 "backend": fit.backend_name,
                 "evidence_status": fit.evidence_status.value,
                 "n_obs": fit.n_obs,
@@ -608,7 +637,9 @@ def create_app(
         if not raw_spans:
             raise HTTPException(status_code=404, detail=f"No spans found for trace_id={trace_id!r}")
         valid_fields = set(SpanRecord.__dataclass_fields__.keys())
-        spans = [SpanRecord(**{k: v for k, v in sp.items() if k in valid_fields}) for sp in raw_spans]
+        spans = [
+            SpanRecord(**{k: v for k, v in sp.items() if k in valid_fields}) for sp in raw_spans
+        ]
         tree = get_trace_tree(spans, trace_id)
         return JSONResponse(_redact_payload(tree.to_dict()))
 
@@ -730,20 +761,28 @@ def create_app(
         body = await request.json()
         annotators = list(body["annotators"])
         overlap = int(body.get("overlap_per_task", 2))
-        assigns = ws.create_balanced_assignments(annotators, overlap_per_task=overlap, seed=int(body.get("seed", 42)))
+        assigns = ws.create_balanced_assignments(
+            annotators, overlap_per_task=overlap, seed=int(body.get("seed", 42))
+        )
         store.put_entity("annotation_workspace", ws_id, "latest", _serialize_annotation_ws(ws))
         return JSONResponse(
             {
                 "workspace_id": ws_id,
                 "assignments": [
-                    {"assignment_id": a.assignment_id, "task_id": a.task_id, "annotator_id": a.annotator_id}
+                    {
+                        "assignment_id": a.assignment_id,
+                        "task_id": a.task_id,
+                        "annotator_id": a.annotator_id,
+                    }
                     for a in assigns
                 ],
             }
         )
 
     @app.get("/api/annotations/workspaces/{ws_id}/tasks/{assignment_id}")
-    def get_blind_task(ws_id: str, assignment_id: str, request: Request, annotator_id: str) -> JSONResponse:
+    def get_blind_task(
+        ws_id: str, assignment_id: str, request: Request, annotator_id: str
+    ) -> JSONResponse:
         _authorize(request, "annotation:submit", "annotation_task", assignment_id)
         ent = store.get_entity("annotation_workspace", ws_id)
         if ent is None:
@@ -802,7 +841,9 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Unknown annotation workspace: {ws_id}")
         ws = _deserialize_annotation_ws(ent["payload"])
         recs = ws.export_pseudonymous_score_records()
-        return JSONResponse(_redact_payload({"n_records": len(recs), "records": [_record_to_dict(r) for r in recs]}))
+        return JSONResponse(
+            _redact_payload({"n_records": len(recs), "records": [_record_to_dict(r) for r in recs]})
+        )
 
     # -------------------------------------------------------------------------
     # B7 AgentEval & B8 Multimodal
@@ -873,7 +914,9 @@ def create_app(
         if "pred_interval" in body and "true_interval" in body:
             p = body["pred_interval"]
             t = body["true_interval"]
-            out["temporal_iou"] = score_temporal_iou((float(p[0]), float(p[1])), (float(t[0]), float(t[1])))
+            out["temporal_iou"] = score_temporal_iou(
+                (float(p[0]), float(p[1])), (float(t[0]), float(t[1]))
+            )
         if "available_modalities" in body and "required_modalities" in body:
             out["cross_modal"] = evaluate_cross_modal_consistency(
                 available_modalities={Modality(m) for m in body["available_modalities"]},
@@ -946,7 +989,10 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Unknown workbench run_id: {run_id}")
         run_data = dict(ent["payload"])
         if run_data.get("status") == "completed":
-            raise HTTPException(status_code=409, detail="Completed ExperimentRun is immutable; record an amendment instead.")
+            raise HTTPException(
+                status_code=409,
+                detail="Completed ExperimentRun is immutable; record an amendment instead.",
+            )
         body = await request.json()
         run_data["status"] = "completed"
         run_data["metrics"] = dict(body.get("metrics") or {})

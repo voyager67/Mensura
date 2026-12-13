@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mensura"
-version = "0.2.0rc2"
+version = "0.2.0"
 description = "Measurement-theoretic evaluation infrastructure for crossed-facet ML benchmark analysis"
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -76,12 +76,37 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/mensura/reporting/plots.py" = ["E402"]
+"scripts/*.py" = ["E402"]
+"scripts/**/*.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = [
+  "scipy",
+  "scipy.*",
+  "pandas",
+  "pandas.*",
+  "pyarrow",
+  "pyarrow.*",
+  "jsonschema",
+  "jsonschema.*",
+  "yaml",
+  "yaml.*",
+  "jax",
+  "jax.*",
+  "numpyro",
+  "numpyro.*",
+]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

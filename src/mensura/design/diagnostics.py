@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Sequence
 
 from mensura.core.registry import EvidenceStatus
 from mensura.design.incidence import (
@@ -104,7 +104,9 @@ def diagnose_design(
 ) -> tuple[DesignStructure, DesignDiagnosticsReport]:
     """Run full M3 structural, connectedness, and REML Gram-rank identifiability diagnostics."""
     structure = build_design_structure(records)
-    requested = tuple(candidate_components) if candidate_components is not None else ALL_VARIANCE_COMPONENTS
+    requested = (
+        tuple(candidate_components) if candidate_components is not None else ALL_VARIANCE_COMPONENTS
+    )
     outcome_types = tuple(sorted({str(r.outcome_type) for r in records}))
 
     n_s = len(structure.systems)
@@ -203,7 +205,11 @@ def diagnose_design(
                     remedy=_REMEDY_BY_COMPONENT.get("e"),
                 )
             else:
-                peer_desc = f"collinear with {list(peers)}" if peers else "linearly dependent in REML covariance basis"
+                peer_desc = (
+                    f"collinear with {list(peers)}"
+                    if peers
+                    else "linearly dependent in REML covariance basis"
+                )
                 components_out[comp] = ComponentDiagnostic(
                     component=comp,
                     status=EvidenceStatus.UNIDENTIFIED,

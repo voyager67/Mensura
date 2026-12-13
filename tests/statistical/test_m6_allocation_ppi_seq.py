@@ -35,7 +35,9 @@ class TestM6AllocationPPISequential(unittest.TestCase):
             fit,
             cost_model,
             target_mde=0.10,
-            bounds=AllocationBounds(min_i=10, max_i=200, step_i=10, min_t=1, max_t=1, min_r=1, max_r=2, min_j=1, max_j=1),
+            bounds=AllocationBounds(
+                min_i=10, max_i=200, step_i=10, min_t=1, max_t=1, min_r=1, max_r=2, min_j=1, max_j=1
+            ),
         )
         self.assertFalse(infeas.feasible)
         self.assertIsNotNone(infeas.infeasibility_reason)
@@ -46,7 +48,9 @@ class TestM6AllocationPPISequential(unittest.TestCase):
             fit,
             cost_model,
             target_mde=1.20,
-            bounds=AllocationBounds(min_i=10, max_i=60, step_i=10, min_t=1, max_t=1, min_r=1, max_r=3, min_j=1, max_j=4),
+            bounds=AllocationBounds(
+                min_i=10, max_i=60, step_i=10, min_t=1, max_t=1, min_r=1, max_r=3, min_j=1, max_j=4
+            ),
         )
         self.assertTrue(feas.feasible)
         self.assertEqual(feas.optimality_gap, 0.0)
@@ -57,7 +61,9 @@ class TestM6AllocationPPISequential(unittest.TestCase):
             fit,
             cost_model,
             max_budget=25.0,
-            bounds=AllocationBounds(min_i=10, max_i=60, step_i=10, min_t=1, max_t=1, min_r=1, max_r=3, min_j=1, max_j=4),
+            bounds=AllocationBounds(
+                min_i=10, max_i=60, step_i=10, min_t=1, max_t=1, min_r=1, max_r=3, min_j=1, max_j=4
+            ),
         )
         self.assertTrue(bud.feasible)
         assert bud.best_design is not None

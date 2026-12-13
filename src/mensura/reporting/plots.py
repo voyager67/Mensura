@@ -25,7 +25,9 @@ def plot_variance_decomposition(fit: EstimationResult, output_path: str | Path) 
     fig, ax = plt.subplots(figsize=(7.5, max(3.2, 0.45 * len(labels) + 1.2)))
     ax.barh(labels[::-1], values[::-1], color="#2c5282")
     ax.set_xlabel(f"Estimated Variance ({fit.scale} scale)")
-    ax.set_title(f"MENSURA Variance Decomposition ({fit.backend_name}, {fit.evidence_status.value})")
+    ax.set_title(
+        f"MENSURA Variance Decomposition ({fit.backend_name}, {fit.evidence_status.value})"
+    )
     ax.grid(axis="x", linestyle="--", alpha=0.4)
     fig.tight_layout()
     fig.savefig(p, dpi=150)

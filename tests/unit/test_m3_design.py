@@ -89,7 +89,9 @@ class TestM3DesignDiagnostics(unittest.TestCase):
         self.assertTrue(any("Disconnected" in w for w in report.warnings))
 
     def test_ordinal_blocked_as_unavailable(self) -> None:
-        recs = _make_full_balanced(n_s=2, n_i=3, n_t=1, n_r=1, n_j=1, outcome_type=OutcomeType.ORDINAL)
+        recs = _make_full_balanced(
+            n_s=2, n_i=3, n_t=1, n_r=1, n_j=1, outcome_type=OutcomeType.ORDINAL
+        )
         with self.assertRaises(FeatureUnavailableError):
             run_design_gate(recs)
 

@@ -99,5 +99,7 @@ def summarize_power(
         mde_exact=mde_exact(se, alpha=alpha, power_target=power_target),
         evaluated_delta=delta,
         power_at_delta=two_sided_power(delta, se, alpha=alpha) if delta is not None else None,
-        p_correct_sign_at_delta=probability_of_correct_sign(delta, se) if delta is not None else None,
+        p_correct_sign_at_delta=probability_of_correct_sign(delta, se)
+        if delta is not None
+        else None,
     )

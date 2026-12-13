@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Sequence
+from datetime import UTC, datetime
+from typing import Any
 
 from mensura.core.config import make_rng
 from mensura.core.errors import MensuraError
@@ -18,7 +19,7 @@ from mensura.schema.records import OutcomeType, ScoreRecord
 
 
 def pseudonymize_annotator(annotator_id: str, salt: str = "mensura-anon-v1") -> str:
-    digest = hashlib.sha256(f"{salt}:{annotator_id}".encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.sha256(f"{salt}:{annotator_id}".encode()).hexdigest()[:12]
     return f"anon_{digest}"
 
 
@@ -50,7 +51,7 @@ class AnnotatorResponse:
     annotator_id: str
     score: float
     rationale: str = ""
-    submitted_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    submitted_utc: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 @dataclass(frozen=True)
@@ -61,13 +62,15 @@ class AdjudicationDecision:
     final_score: float
     reason_code: str
     original_responses: tuple[AnnotatorResponse, ...]
-    decided_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    decided_utc: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 class AnnotationWorkspace:
     """Auditable blind human annotation and adjudication project workspace."""
 
-    def __init__(self, project_id: str, benchmark_id: str, metric_name: str, rubric_version: str) -> None:
+    def __init__(
+        self, project_id: str, benchmark_id: str, metric_name: str, rubric_version: str
+    ) -> None:
         self.project_id = project_id
         self.benchmark_id = benchmark_id
         self.metric_name = metric_name
@@ -174,7 +177,9 @@ class AnnotationWorkspace:
             tid for tid, vals in by_task.items() if len(vals) >= 2 and (max(vals) - min(vals)) > tol
         )
 
-    def adjudicate(self, task_id: str, reviewer_id: str, final_score: float, reason_code: str) -> AdjudicationDecision:
+    def adjudicate(
+        self, task_id: str, reviewer_id: str, final_score: float, reason_code: str
+    ) -> AdjudicationDecision:
         """Record blind adjudication while preserving all original annotator responses and audit trail."""
         orig = tuple(r for r in self.responses.values() if r.task_id == task_id)
         dec = AdjudicationDecision(

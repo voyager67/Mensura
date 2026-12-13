@@ -28,8 +28,12 @@ class MensuraConfig(MensuraBaseModel):
 
     seed: int = Field(default=42, ge=0, description="Deterministic local RNG seed.")
     alpha: float = Field(default=0.05, gt=0.0, lt=1.0, description="Two-sided significance level.")
-    power_target: float = Field(default=0.80, gt=0.0, lt=1.0, description="Target statistical power (1 - beta).")
-    bootstrap_replicates: int = Field(default=200, ge=20, description="Parametric bootstrap replicates.")
+    power_target: float = Field(
+        default=0.80, gt=0.0, lt=1.0, description="Target statistical power (1 - beta)."
+    )
+    bootstrap_replicates: int = Field(
+        default=200, ge=20, description="Parametric bootstrap replicates."
+    )
     bootstrap_min_success_rate: float = Field(
         default=0.90,
         gt=0.0,
@@ -51,7 +55,7 @@ class MensuraConfig(MensuraBaseModel):
         return upper
 
     @classmethod
-    def from_yaml(cls, path: str | Path) -> "MensuraConfig":
+    def from_yaml(cls, path: str | Path) -> MensuraConfig:
         p = Path(path)
         if not p.exists():
             raise ConfigurationError(

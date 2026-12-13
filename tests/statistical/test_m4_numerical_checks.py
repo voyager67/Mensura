@@ -59,14 +59,18 @@ class TestM4NumericalChecks(unittest.TestCase):
 
                 if total_var > 0.0:
                     mc = float(
-                        np.mean(special.expit(beta_s + rng.normal(0.0, np.sqrt(total_var), size=100000)))
+                        np.mean(
+                            special.expit(beta_s + rng.normal(0.0, np.sqrt(total_var), size=100000))
+                        )
                     )
                     self.assertAlmostEqual(gh21, mc, places=2)
 
     def test_bootstrap_withholds_intervals_when_threshold_unmet(self) -> None:
         recs = simulate_crossed_dataset(seed=603, n_s=2, n_i=8, n_t=1, n_r=2, n_j=2)
         fit = fit_balanced_mom(recs, components=["i", "si", "run", "e"])
-        boot_small = run_parametric_bootstrap(recs, fit, n_replicates=5, seed=10, min_success_rate=0.90)
+        boot_small = run_parametric_bootstrap(
+            recs, fit, n_replicates=5, seed=10, min_success_rate=0.90
+        )
         self.assertTrue(boot_small.intervals_withheld)
         self.assertIsNone(boot_small.contrast_ci)
         self.assertIsNone(boot_small.variance_component_ci)

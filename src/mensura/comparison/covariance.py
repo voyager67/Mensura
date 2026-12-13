@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -18,7 +18,7 @@ def general_component_paired_variance(
 ) -> float:
     """M0 general cross-system paired variance contribution for a single facet f:
 
-        V_f = [sigma2_(f,s) + sigma2_(f,s') - 2 * rho * sigma_(f,s) * sigma_(f,s')] / q_f
+    V_f = [sigma2_(f,s) + sigma2_(f,s') - 2 * rho * sigma_(f,s) * sigma_(f,s')] / q_f
     """
     if divisor_q <= 0.0:
         raise ValueError(f"divisor_q must be > 0, got {divisor_q}")
@@ -39,7 +39,9 @@ def estimate_empirical_item_correlation(
     by_item: dict[str, dict[str, list[float]]] = {}
     for rec in records:
         if rec.system_id in (system_a, system_b):
-            by_item.setdefault(rec.item_id, {}).setdefault(rec.system_id, []).append(float(rec.score))
+            by_item.setdefault(rec.item_id, {}).setdefault(rec.system_id, []).append(
+                float(rec.score)
+            )
 
     xs: list[float] = []
     ys: list[float] = []

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 
-class EvidenceStatus(str, Enum):
+class EvidenceStatus(StrEnum):
     """Authoritative MENSURA evidence and maturity labels."""
 
     STABLE = "STABLE"

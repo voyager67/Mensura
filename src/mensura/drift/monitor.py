@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
@@ -43,7 +43,7 @@ class DriftAlert:
     evidence: dict[str, Any]
     acknowledged: bool = False
     incident_note: str | None = None
-    created_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_utc: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -139,7 +139,10 @@ class DriftMonitor:
         for w in self.windows:
             cur_arr = np.asarray(w.scores, dtype=np.float64)
             # 1. Version / metric compatibility check
-            if w.metric_name != self.baseline.metric_name or w.benchmark_version != self.baseline.benchmark_version:
+            if (
+                w.metric_name != self.baseline.metric_name
+                or w.benchmark_version != self.baseline.benchmark_version
+            ):
                 self._emit_alert(
                     w.window_id,
                     "incompatible_version",
@@ -148,7 +151,10 @@ class DriftMonitor:
                         f"Incompatible metric/benchmark version ({w.metric_name}@{w.benchmark_version} vs "
                         f"baseline {self.baseline.metric_name}@{self.baseline.benchmark_version}); skipped drift conclusion."
                     ),
-                    {"baseline_benchmark": self.baseline.benchmark_version, "window_benchmark": w.benchmark_version},
+                    {
+                        "baseline_benchmark": self.baseline.benchmark_version,
+                        "window_benchmark": w.benchmark_version,
+                    },
                 )
                 raw_checks.append({"window_id": w.window_id, "status": "incompatible_version"})
                 continue
@@ -162,7 +168,9 @@ class DriftMonitor:
                     f"Sample size below min_samples ({cur_arr.size} < {self.min_samples}); drift check inconclusive.",
                     {"n_window": int(cur_arr.size), "min_samples": self.min_samples},
                 )
-                raw_checks.append({"window_id": w.window_id, "status": "low_power", "n": int(cur_arr.size)})
+                raw_checks.append(
+                    {"window_id": w.window_id, "status": "low_power", "n": int(cur_arr.size)}
+                )
                 continue
 
             ks_res = stats.ks_2samp(base_arr, cur_arr)
@@ -200,12 +208,16 @@ class DriftMonitor:
 
         # BH multiplicity adjustment across all checked windows
         adj_pvals = benjamini_hochberg(valid_pvals)
-        for idx, q_val in zip(valid_indices, adj_pvals):
+        for idx, q_val in zip(valid_indices, adj_pvals, strict=True):
             chk = raw_checks[idx]
             chk["bh_adjusted_pvalue"] = q_val
             sig_shift = q_val < self.alpha and abs(chk["cohen_d"]) >= self.min_effect_size
             if sig_shift:
-                degraded = (chk["mean_diff"] < 0.0) if chk["higher_is_better"] else (chk["mean_diff"] > 0.0)
+                degraded = (
+                    (chk["mean_diff"] < 0.0)
+                    if chk["higher_is_better"]
+                    else (chk["mean_diff"] > 0.0)
+                )
                 classification = "degradation" if degraded else "benign_shift"
                 severity = "critical" if degraded else "info"
                 self._emit_alert(

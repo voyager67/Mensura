@@ -11,7 +11,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -174,7 +174,7 @@ class MetadataStore:
             self._conn.executescript(up_sql)
             self._conn.execute(
                 "INSERT INTO schema_migrations (version, name, applied_utc) VALUES (?, ?, ?)",
-                (ver, name, datetime.now(timezone.utc).isoformat()),
+                (ver, name, datetime.now(UTC).isoformat()),
             )
             self._conn.commit()
             applied.append(ver)
@@ -198,28 +198,39 @@ class MetadataStore:
         self, name: str, owner_id: str, settings: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         ws_id = f"ws_{uuid.uuid4().hex[:10]}"
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         self._conn.execute(
             "INSERT INTO workspaces (workspace_id, name, owner_id, settings_json, created_utc) VALUES (?, ?, ?, ?, ?)",
             (ws_id, redact_text(name), redact_text(owner_id), json.dumps(settings or {}), now),
         )
         self._conn.commit()
-        return {"workspace_id": ws_id, "name": redact_text(name), "owner_id": owner_id, "created_utc": now}
+        return {
+            "workspace_id": ws_id,
+            "name": redact_text(name),
+            "owner_id": owner_id,
+            "created_utc": now,
+        }
 
     def create_project(self, workspace_id: str, name: str, description: str = "") -> dict[str, Any]:
         proj_id = f"proj_{uuid.uuid4().hex[:10]}"
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         self._conn.execute(
             "INSERT INTO projects (project_id, workspace_id, name, description, created_utc) VALUES (?, ?, ?, ?, ?)",
             (proj_id, workspace_id, redact_text(name), redact_text(description), now),
         )
         self._conn.commit()
-        return {"project_id": proj_id, "workspace_id": workspace_id, "name": redact_text(name), "created_utc": now}
+        return {
+            "project_id": proj_id,
+            "workspace_id": workspace_id,
+            "name": redact_text(name),
+            "created_utc": now,
+        }
 
     def list_projects(self, workspace_id: str | None = None) -> list[dict[str, Any]]:
         if workspace_id:
             rows = self._conn.execute(
-                "SELECT * FROM projects WHERE workspace_id = ? ORDER BY created_utc DESC", (workspace_id,)
+                "SELECT * FROM projects WHERE workspace_id = ? ORDER BY created_utc DESC",
+                (workspace_id,),
             ).fetchall()
         else:
             rows = self._conn.execute("SELECT * FROM projects ORDER BY created_utc DESC").fetchall()
@@ -239,7 +250,7 @@ class MetadataStore:
         details: dict[str, Any] | None = None,
     ) -> str:
         ev_id = f"aud_{uuid.uuid4().hex[:12]}"
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         self._conn.execute(
             """
             INSERT INTO audit_events
@@ -277,7 +288,7 @@ class MetadataStore:
         payload: dict[str, Any],
         content_hash: str | None = None,
     ) -> str:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         payload_json = json.dumps(payload, sort_keys=True)
         digest = content_hash or _sha256_text(payload_json)
         self._conn.execute(
@@ -290,7 +301,9 @@ class MetadataStore:
         self._conn.commit()
         return digest
 
-    def get_entity(self, entity_type: str, entity_id: str, version: str = "latest") -> dict[str, Any] | None:
+    def get_entity(
+        self, entity_type: str, entity_id: str, version: str = "latest"
+    ) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT * FROM entity_store WHERE entity_type = ? AND entity_id = ? AND version = ?",
             (entity_type, entity_id, version),
@@ -303,7 +316,8 @@ class MetadataStore:
 
     def list_entities(self, entity_type: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
-            "SELECT * FROM entity_store WHERE entity_type = ? ORDER BY created_utc DESC", (entity_type,)
+            "SELECT * FROM entity_store WHERE entity_type = ? ORDER BY created_utc DESC",
+            (entity_type,),
         ).fetchall()
         out = []
         for r in rows:
@@ -331,7 +345,7 @@ class MetadataStore:
         diagnostics_dict: dict[str, Any],
         lossy_flags: list[str],
     ) -> str:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         rec_json = json.dumps(records_dicts, sort_keys=True)
         digest = _sha256_text(rec_json)
         self._conn.execute(
@@ -354,7 +368,9 @@ class MetadataStore:
         return digest
 
     def get_dataset(self, dataset_id: str) -> dict[str, Any] | None:
-        row = self._conn.execute("SELECT * FROM datasets WHERE dataset_id = ?", (dataset_id,)).fetchone()
+        row = self._conn.execute(
+            "SELECT * FROM datasets WHERE dataset_id = ?", (dataset_id,)
+        ).fetchone()
         if row is None:
             return None
         return {
@@ -403,7 +419,7 @@ class MetadataStore:
     # --- Durable Trace Spans ---
 
     def save_trace_spans(self, spans_dicts: list[dict[str, Any]]) -> int:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         for sp in spans_dicts:
             self._conn.execute(
                 """

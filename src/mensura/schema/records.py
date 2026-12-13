@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import Field
@@ -17,7 +17,7 @@ else:
     from pydantic import root_validator  # type: ignore[no-redef]
 
 
-class OutcomeType(str, Enum):
+class OutcomeType(StrEnum):
     """Statistical outcome scale of the score observation."""
 
     CONTINUOUS = "continuous"
@@ -131,7 +131,7 @@ class ScoreRecord(MensuraBaseModel):
     if PYDANTIC_V2:
 
         @model_validator(mode="after")
-        def _validate_outcome_constraints(self) -> "ScoreRecord":
+        def _validate_outcome_constraints(self) -> ScoreRecord:
             _check_outcome_constraints(self.outcome_type, self.score, self.ordinal_levels)
             return self
 

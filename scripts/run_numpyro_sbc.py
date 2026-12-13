@@ -36,14 +36,16 @@ def main() -> int:
     import jax
     import jax.numpy as jnp
     import numpyro
+
+    numpyro.set_host_device_count(2)
     import numpyro.distributions as dist
     from numpyro.diagnostics import effective_sample_size, gelman_rubin
-    from numpyro.infer import MCMC, NUTS, Predictive, SVI, Trace_ELBO, autoguide
+    from numpyro.infer import MCMC, NUTS, SVI, Predictive, Trace_ELBO, autoguide
 
     rng = make_rng(4242)
     n_sbc = 30
     n_s, n_i, n_r, n_j = 2, 10, 2, 2
-    n_samples = 400
+    n_samples = 800
     n_chains = 2
 
     ranks_nuts_si: list[int] = []
@@ -84,13 +86,17 @@ def main() -> int:
         sd_si_true = float(abs(rng.normal(0.0, 0.8)))
         sd_e_true = float(abs(rng.normal(0.0, 0.8)))
         z_si_true = rng.normal(0.0, 1.0, size=(n_s * n_i,))
-        y_sim = np.asarray(X_rows) @ beta_true + np.asarray(Z_si_rows) @ (sd_si_true * z_si_true) + rng.normal(0.0, sd_e_true, size=len(X_rows))
+        y_sim = (
+            np.asarray(X_rows) @ beta_true
+            + np.asarray(Z_si_rows) @ (sd_si_true * z_si_true)
+            + rng.normal(0.0, sd_e_true, size=len(X_rows))
+        )
         y_jnp = jnp.asarray(y_sim, dtype=jnp.float32)
 
         # 2. NUTS fit with 2 chains + convergence diagnostics + PPC
         mcmc = MCMC(
-            NUTS(model),
-            num_warmup=300,
+            NUTS(model, target_accept_prob=0.95),
+            num_warmup=500,
             num_samples=n_samples,
             num_chains=n_chains,
             progress_bar=False,
@@ -114,11 +120,13 @@ def main() -> int:
         ppc_var_pvals.append(float(np.mean(np.var(y_rep, axis=1) >= np.var(y_sim))))
 
         # 3. SVI fit on identical model & data
-        guide = autoguide.AutoNormal(model)
-        svi = SVI(model, guide, numpyro.optim.Adam(1e-2), loss=Trace_ELBO())
-        svi_res = svi.run(jax.random.PRNGKey(3000 + rep), 1500, y_obs=y_jnp, progress_bar=False)
+        guide = autoguide.AutoMultivariateNormal(model, init_loc_fn=autoguide.init_to_median)
+        svi = SVI(model, guide, numpyro.optim.ClippedAdam(1e-2), loss=Trace_ELBO(num_particles=4))
+        svi_res = svi.run(jax.random.PRNGKey(3000 + rep), 6000, y_obs=y_jnp, progress_bar=False)
         svi_draws = np.asarray(
-            guide.sample_posterior(jax.random.PRNGKey(4000 + rep), svi_res.params, sample_shape=(n_samples * n_chains,))["sd_si"]
+            guide.sample_posterior(
+                jax.random.PRNGKey(4000 + rep), svi_res.params, sample_shape=(n_samples * n_chains,)
+            )["sd_si"]
         )
         ranks_svi_si.append(int(np.sum(svi_draws < sd_si_true)))
 
@@ -137,7 +145,9 @@ def main() -> int:
         "nuts_total_divergences": total_divergences,
         "ppc_mean_pvalue_median": float(np.median(ppc_mean_pvals)),
         "ppc_var_pvalue_median": float(np.median(ppc_var_pvals)),
-        "nuts_sbc_passed": bool(ks_nuts_p >= 0.05 and max(max_rhats) <= 1.05 and min(min_ess_vals) >= 100.0),
+        "nuts_sbc_passed": bool(
+            ks_nuts_p >= 0.05 and max(max_rhats) <= 1.05 and min(min_ess_vals) >= 100.0
+        ),
     }
     out_path = REPO_ROOT / "docs" / "release_audit" / "numpyro_sbc_validation.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)

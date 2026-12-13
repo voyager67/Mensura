@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import pydantic
 from pydantic import BaseModel
@@ -32,8 +33,10 @@ else:
 def compat_field_validator(*fields: str) -> Callable[[Callable[..., Any]], Any]:
     """Cross-version field validator decorator for Pydantic v1 and v2."""
     if PYDANTIC_V2:
+
         def _dec(fn: Callable[..., Any]) -> Any:
             return field_validator(*fields)(classmethod(fn))
+
         return _dec
     return validator(*fields)  # type: ignore[no-any-return]
 

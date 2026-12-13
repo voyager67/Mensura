@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +47,7 @@ class EvalCard:
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "mensura_version": __version__,
-            "generated_utc": datetime.now(timezone.utc).isoformat(),
+            "generated_utc": datetime.now(UTC).isoformat(),
             "title": self.title,
             "benchmark_id": self.benchmark_id,
             "metric_name": self.metric_name,
@@ -58,7 +58,8 @@ class EvalCard:
             "allocation": self.allocation.to_dict() if self.allocation else None,
             "notes": list(self.notes),
         }
-        return _sanitize(payload)
+        sanitized: dict[str, Any] = _sanitize(payload)
+        return sanitized
 
     def write_json(self, path: str | Path) -> Path:
         p = Path(path)
@@ -93,7 +94,15 @@ class EvalCard:
             for w in diag["warnings"]:
                 lines.append(f"  - {w}")
 
-        lines.extend(["", "## 2. Estimated Variance Components", "", "| Component | Estimated Variance |", "|---|---|"])
+        lines.extend(
+            [
+                "",
+                "## 2. Estimated Variance Components",
+                "",
+                "| Component | Estimated Variance |",
+                "|---|---|",
+            ]
+        )
         for comp, val in est["variance_components"].items():
             lines.append(f"| `{comp}` | {val:.6f} |")
 
