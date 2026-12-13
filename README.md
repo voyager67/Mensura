@@ -12,6 +12,12 @@
 
 Most LLM and ML leaderboards report a single mean score and ignore where evaluation noise actually comes from—prompt phrasing, decoding seeds, benchmark items, or LLM-as-a-judge bias. **MENSURA** treats AI evaluation as **measurement science**: it enforces exact mathematical identifiability before fitting crossed mixed-effects models, decomposes score variance across every evaluation facet, optimizes evaluation budgets via D-study integer allocation, and ships a complete 12-module evaluation operations platform with durable SQLite storage, Bearer-token RBAC, CLI, REST API, and a 9-tab browser dashboard.
 
+## What MENSURA is built to solve
+
+Most LLM and ML leaderboards compare models with a single average score—like 78.2% vs. 76.9%—and ignore where the noise came from: prompt wording, random decoding seeds, benchmark item selection, or LLM-as-a-judge bias.
+
+I built MENSURA, a Python evaluation platform that applies crossed mixed-effects models and Generalizability Theory to decompose score variance across every facet, checks mathematical identifiability before fitting, optimizes evaluation budgets via integer D-study allocation, and wraps that statistical core in a full 12-module eval-ops platform with a FastAPI/Docker dashboard, CI regression gates, and durable SQLite persistence.
+
 <!-- Optional: save your dashboard screenshot as docs/assets/dashboard_preview.png and uncomment the line below -->
 <!-- ![MENSURA 9-Tab Research Dashboard](docs/assets/dashboard_preview.png) -->
 
