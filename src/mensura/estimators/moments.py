@@ -17,6 +17,7 @@ Unbalanced designs and non-continuous outcomes are strictly rejected.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import cast
 
 import numpy as np
 
@@ -61,7 +62,7 @@ def _apply_axis_op(arr: np.ndarray, axis: int, op: str) -> np.ndarray:
     if op == "J":
         return np.broadcast_to(mean, arr.shape).copy()
     if op == "C":
-        return arr - mean
+        return cast(np.ndarray, arr - mean)
     raise ValueError(f"Unknown projector op: {op!r}")
 
 
