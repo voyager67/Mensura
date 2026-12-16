@@ -18,8 +18,9 @@ Most LLM and ML leaderboards compare models with a single average score—like 7
 
 I built MENSURA, a Python evaluation platform that applies crossed mixed-effects models and Generalizability Theory to decompose score variance across every facet, checks mathematical identifiability before fitting, optimizes evaluation budgets via integer D-study allocation, and wraps that statistical core in a full 12-module eval-ops platform with a FastAPI/Docker dashboard, CI regression gates, and durable SQLite persistence.
 
-<!-- Optional: save your dashboard screenshot as docs/assets/dashboard_preview.png and uncomment the line below -->
-<!-- ![MENSURA 9-Tab Research Dashboard](docs/assets/dashboard_preview.png) -->
+## Dashboard Preview
+
+![MENSURA 9-Tab Research Dashboard](docs/assets/dashboard_preview.png)
 
 ## Why MENSURA?
 
@@ -35,10 +36,10 @@ All **8 of 8** internal and external release gates pass under `python scripts/ve
 |---|---|---|---|
 | **Core & Platform Test Suite** | 14 modules (`pytest` + `unittest`), Python 3.12.10, Pydantic 2.14.4 | **66 / 66 passed** (incl. 19 Golden E2E, RBAC & SQLite restart tests) | `PASSED` |
 | **Static Lint & Type Safety** | `ruff check` + `mypy src/mensura` (`disallow_untyped_defs=true`) | **0 ruff errors**, **0 mypy errors** across 85 source files | `PASSED` |
-| **R `lme4::lmer()` (Balanced)** | 20 seeds, 8 crossed variance components, R 4.6.2 / `lme4 2.1-0` | max $\|\Delta\hat\sigma^2\| = 3.57 \times 10^{-4}$ (tol $10^{-3}$) | `PASSED` |
-| **R `lme4::lmer()` (Unbalanced)** | 5 seeds, 6 crossed components with missingness, R 4.6.2 | max $\|\Delta\hat\sigma^2\| = 5.55 \times 10^{-5}$ (tol $10^{-3}$) | `PASSED` |
-| **R `lme4::glmer()` (Binary GLMM)** | 5 seeds, 4 crossed binary components, R 4.6.2 / `lme4 2.1-0` | max $\|\Delta\hat\sigma^2\| = 3.03 \times 10^{-4}$ (tol $5 \times 10^{-2}$) | `PASSED` |
-| **NumPyro NUTS & SVI SBC + PPC** | 30 SBC replicates, JAX 0.12.1 / NumPyro 0.22.0 | NUTS KS $p=0.922$, SVI KS $p=0.140$, $\hat R_{\max}=1.023$, $\text{ESS}_{\min}=127.4$, **0 divergences**, PPC $p=0.500 / 0.509$ | `PASSED` |
+| **R `lme4::lmer()` (Balanced)** | 20 seeds, 8 crossed variance components, R 4.6.2 / `lme4 2.1-0` | max $\\|\\Delta\\hat\\sigma^2\\| = 3.57 \\times 10^{-4}$ (tol $10^{-3}$) | `PASSED` |
+| **R `lme4::lmer()` (Unbalanced)** | 5 seeds, 6 crossed components with missingness, R 4.6.2 | max $\\|\\Delta\\hat\\sigma^2\\| = 5.55 \\times 10^{-5}$ (tol $10^{-3}$) | `PASSED` |
+| **R `lme4::glmer()` (Binary GLMM)** | 5 seeds, 4 crossed binary components, R 4.6.2 / `lme4 2.1-0` | max $\\|\\Delta\\hat\\sigma^2\\| = 3.03 \\times 10^{-4}$ (tol $5 \\times 10^{-2}$) | `PASSED` |
+| **NumPyro NUTS & SVI SBC + PPC** | 30 SBC replicates, JAX 0.12.1 / NumPyro 0.22.0 | NUTS KS $p=0.922$, SVI KS $p=0.140$, $\\hat R_{\\max}=1.023$, $\\text{ESS}_{\\min}=127.4$, **0 divergences**, PPC $p=0.500 / 0.509$ | `PASSED` |
 
 > **Scientific Honesty & Scope:** MENSURA is research infrastructure, **not** a novel statistical-methods paper. It implements established Generalizability Theory, crossed mixed-effects models, classical D-study allocation (Woodward & Joe 1973; Sanders et al. 1989–1992; Marcoulides 1993–1995), Prediction-Powered Inference (Angelopoulos et al. 2023), and time-uniform confidence sequences (Howard et al. 2021). **Ordinal CLMM** is intentionally kept `UNAVAILABLE` (`FeatureUnavailableError` / HTTP 501), and untrusted arbitrary code execution in AgentEval raises `FeatureUnavailableError` unless isolated externally.
 
@@ -48,7 +49,7 @@ All **8 of 8** internal and external release gates pass under `python scripts/ve
 - **Ingestion & Schema (`mensura.schema`, `mensura.ingestion`, `mensura.adapters`):** Canonical `ScoreRecord v1` (`y[s,i,t,r,j]`), Parquet/JSONL IO, SHA-256 tamper-evident manifests, zip-slip/bomb guards, and native adapters for `lm-eval`, `inspect_ai`, `olmes`, and generic tabular logs.
 - **Identifiability Gate (`mensura.design`):** Exact sparse incidence matrices, projected Gram-rank analysis, confounding detection, and design repair guidance.
 - **Estimators (`mensura.estimators`):** Balanced MoM, Crossed REML with verified analytical gradients, Binary Crossed GLMM Laplace (separate logit & 21-point Gauss–Hermite marginal scales), Gaussian Parametric Bootstrap, and optional NumPyro NUTS (`target_accept_prob=0.95`) / full-rank `AutoMultivariateNormal` SVI (`ClippedAdam`).
-- **Inference, Power & Allocation (`mensura.comparison`, `mensura.power`, `mensura.allocation`, `mensura.ppi`, `mensura.sequential`):** Paired contrasts with $\rho$-sensitivity curves, exact power / MDE / $P(\text{correct sign})$, certified convex-GP dual lower bound + bounded integer D-study optimizer, PPI overlap covariance, and sequential block confidence sequences.
+- **Inference, Power & Allocation (`mensura.comparison`, `mensura.power`, `mensura.allocation`, `mensura.ppi`, `mensura.sequential`):** Paired contrasts with `rho`-sensitivity curves, exact power / MDE / `P(correct sign)`, certified convex-GP dual lower bound + bounded integer D-study optimizer, PPI overlap covariance, and sequential block confidence sequences.
 - **Auditable Reporting (`mensura.reporting`):** Secret- and path-redacted EvalCard JSON/Markdown reports and matplotlib visualizations.
 
 ### Evaluation Operations Expansion (B1–B12) & Platform Foundation
@@ -57,7 +58,7 @@ All **8 of 8** internal and external release gates pass under `python scripts/ve
 | **Platform Core (`mensura.platform`)** | Durable SQLite v3 WAL store (PostgreSQL-compatible ANSI DDL, reversible migrations), server-validated Bearer-token RBAC (`production` fail-closed + `local_dev` separation), immutable audit log, idempotent `JobManager`, `PluginRegistry`. |
 | **B1 Trace Intelligence** | OpenTelemetry & MLflow span ingestion and hierarchical trace tree reconstruction. |
 | **B2 DriftWatch & B3 EvalCI** | PSI / KS / BH-FDR drift monitoring and deterministic CI/CD regression gate (+ reusable GitHub Actions workflow). |
-| **B4 JudgeLab & B5 BenchmarkGuard** | LLM-judge position-bias estimation, Cohen's $\kappa$, gold calibration, contamination & split-leakage audits. |
+| **B4 JudgeLab & B5 BenchmarkGuard** | LLM-judge position-bias estimation, Cohen's `kappa`, gold calibration, contamination & split-leakage audits. |
 | **B6 HumanReview** | Blinded annotation workspaces, overlap assignment, adjudication records, and export. |
 | **B7 AgentEval & B8 Multimodal** | Multi-step trajectory scoring + resource-limited trusted fixture runner; WER, temporal IoU, cross-modal consistency. |
 | **B9 Efficiency & B10 Fairness Slices** | Cost/latency Pareto frontiers and subgroup slice disparity analysis with multiple-testing correction. |
@@ -75,7 +76,7 @@ Open **`http://localhost:8000`** for the interactive 9-tab dashboard (or `http:/
 ```bash
 python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# Windows PowerShell: .\\.venv\\Scripts\\Activate.ps1
 
 pip install -e ".[api]"          # Core + FastAPI dashboard
 pip install -e ".[bayesian]"     # Optional: JAX + NumPyro NUTS/SVI
