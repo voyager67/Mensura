@@ -20,7 +20,7 @@ I built MENSURA, a Python evaluation platform that applies crossed mixed-effects
 
 ## Dashboard Preview
 
-![MENSURA 9-Tab Research Dashboard](docs/assets/dashboard_preview.png)
+![MENSURA 9-Tab Research Dashboard](docs/assets/1797168321488.png)
 
 ## Why MENSURA?
 
